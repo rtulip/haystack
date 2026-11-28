@@ -35,6 +35,7 @@ where
     externs: &'a HashMap<Var, (&'src str, TypeId)>,
     w: &'a mut W,
     ident_count: usize,
+    type_lookup: HashMap<Var, TypeId>,
 }
 
 impl<'a, 'src, W> CCodeGen<'a, 'src, W>
@@ -597,14 +598,6 @@ where
         Ok(())
     }
 
-    fn get_function_tid(&mut self, var: &Var) -> TypeId {
-        self.fns
-            .iter()
-            .find(|(v, _)| v == var)
-            .map(|(_, f)| self.typestore.intern(Type::Function(f.ty.clone())))
-            .expect("Vars should be resolvable")
-    }
-
     fn generate_function_call(
         &mut self,
         var: &Var,
@@ -613,7 +606,10 @@ where
         if let Some((name, tid)) = self.externs.get(var) {
             self.generate_extern_function_call(name, *tid, stack)
         } else {
-            let tid = self.get_function_tid(var);
+            let tid = *self
+                .type_lookup
+                .get(var)
+                .expect("Vars should be resolvable");
             self.generate_haystack_function_call(tid, Self::format_var(*var), stack)
         }
     }
@@ -1000,6 +996,8 @@ where
                         Self::format_var(*var),
                         Self::format_stack_ident(ident)
                     )?;
+
+                    self.type_lookup.insert(*var, tid);
                 }
             }
             ExprKind::Call => {
@@ -1642,6 +1640,18 @@ where
         entry: (Var, TypeId),
     ) -> std::fmt::Result {
         let types = Self::order_types(typestore, types);
+
+        let mut type_lookup = HashMap::new();
+
+        fns.iter().for_each(|(var, func)| {
+            let tid = typestore.intern(Type::Function(func.ty.clone()));
+            assert!(type_lookup.insert(*var, tid).is_none());
+        });
+
+        extern_fns
+            .iter()
+            .for_each(|(var, _, tid)| assert!(type_lookup.insert(*var, *tid).is_none()));
+
         let mut gen = CCodeGen {
             typestore,
             types: &types,
@@ -1654,6 +1664,7 @@ where
             ),
             w,
             ident_count: 0,
+            type_lookup,
         };
 
         writeln!(&mut gen.w, "#include <stdint.h>")?;

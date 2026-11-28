@@ -1,0 +1,18 @@
+fn Str.print_chars(Str: s) {
+    0 while dup s->len < do {
+        as [i]
+        "`%c`\n"c s->data i + |> printf drop
+        i 1 + 
+    } drop
+}
+
+fn main() {
+
+    "Nothing\n"c () printf drop
+    "One: %u\n"c 12 printf drop 
+    "Two: %u %s\n"c (12 "Hi"c) printf drop
+    "Three: %u %s %c\n"c (12 "Hi"c 'x') printf drop
+
+    "Hello World!" Str.print_chars
+
+}

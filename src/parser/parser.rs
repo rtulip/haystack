@@ -71,8 +71,7 @@ impl<'src> Parser<'src> {
             if self.is_at_end() {
                 break;
             }
-            let statements = self.parse_declaration()?;
-            self.statements.extend(statements)
+            self.parse_statement()?;
         }
 
         assert!(TokenKind::EoF == self.tokens.pop().unwrap().kind);
@@ -1090,25 +1089,56 @@ impl<'src> Parser<'src> {
         }))
     }
 
-    fn parse_declaration(&mut self) -> Result<Vec<Statememt<'src>>, HayError> {
+    fn parse_extern_statement(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
+        
+        self.strip_whitespace();
+
+        let token = self.peek();
+        match &token.kind {
+            TokenKind::Keyword(Keyword::Function) => self.parse_extern_function(start),
+            kind => return Err(HayError::new(
+                format!("Unexpected token: {kind}"),
+                token.loc.clone(),
+            )),
+        }
+    }
+
+    fn parse_statement(&mut self) -> Result<(), HayError> {
         self.strip_whitespace();
         let token = self.tokens.pop().unwrap();
         match &token.kind {
-            TokenKind::Keyword(Keyword::Function) => Ok(vec![self.parse_function(token)?]),
-            TokenKind::Keyword(Keyword::Struct) => Ok(vec![self.parse_struct(token)?]),
-            TokenKind::Keyword(Keyword::Enum) => Ok(vec![self.parse_enum(token)?]),
-            TokenKind::Keyword(Keyword::Interface) => Ok(vec![self.parse_interface(token)?]),
-            TokenKind::Keyword(Keyword::Impl) => Ok(vec![self.parse_impl(token)?]),
-            TokenKind::Keyword(Keyword::Include) => {
-                self.parse_include(token)?;
-                Ok(vec![])
+            TokenKind::Keyword(Keyword::Function) => {
+                let stmt = self.parse_function(token)?;
+                self.statements.push(stmt);
             }
-            TokenKind::Keyword(Keyword::Extern) => Ok(vec![self.parse_extern_function(token)?]),
-            TokenKind::EoF => Ok(vec![]),
-            kind => Err(HayError::new(
+            TokenKind::Keyword(Keyword::Struct) => {
+                let stmt = self.parse_struct(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Enum) => {
+                let stmt = self.parse_enum(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Interface) => {
+                let stmt = self.parse_interface(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Impl) => {
+                let stmt = self.parse_impl(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Extern) => {
+                let stmt = self.parse_extern_statement(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Include) => self.parse_include(token)?,
+            TokenKind::EoF => (),
+            kind => return Err(HayError::new(
                 format!("Unexpected token: {kind}"),
                 token.loc,
             )),
         }
+
+        Ok(())
     }
 }

@@ -114,6 +114,16 @@ mod compilation_test {
         use super::*;
 
         #[test]
+        fn fn_pointer() {
+            run_test("tests/typecheck/fn_pointer.hay");
+        }
+
+        #[test]
+        fn variadics() {
+            run_test("tests/typecheck/variadics.hay");
+        }
+
+        #[test]
         fn loop_header() {
             run_test("tests/typecheck/loop_header.hay");
         }

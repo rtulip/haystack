@@ -1,0 +1,9 @@
+
+fn id<T>(T) -> [T] {}
+
+fn main() {
+
+    true Option.Some &id Option.map println
+    1234 Option.Some &id Option.map println
+
+}

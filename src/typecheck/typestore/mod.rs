@@ -2575,11 +2575,16 @@ where
             (Type::Builtin(left), Type::Builtin(right)) if left == right => {
                 Ok(InferenceStatus::Solved)
             }
-            (Type::Builtin(BuiltinType::CVarArgs), _)
-                if self.type_is_c_vararg_compatible(env, right_tid, meta) =>
-            {
-                Ok(InferenceStatus::Solved)
-            }
+            (Type::Builtin(BuiltinType::CVarArgs), right) => match right {
+                Type::TypeVar(_) | Type::Projection(_) => Ok(InferenceStatus::Defer),
+                _ if self.type_is_c_vararg_compatible(env, right_tid, meta) => {
+                    Ok(InferenceStatus::Solved)
+                }
+                _ => Err(InferenceErrorKind::TypesIncompatible {
+                    expected: left_tid,
+                    found: right_tid,
+                }),
+            },
             (_, Type::Builtin(BuiltinType::CVarArgs)) => {
                 unreachable!("Users shouldn't be able to construct `...`")
             }
@@ -2765,7 +2770,7 @@ where
                     });
                 }
 
-                let mut status = InferenceStatus::Defer;
+                let mut status = InferenceStatus::Solved;
 
                 for (left, right) in left.input.into_iter().zip(right.input.into_iter()) {
                     match self.unify_ty_ty(env, left, right, meta)? {

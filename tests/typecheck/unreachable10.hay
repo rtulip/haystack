@@ -2,7 +2,7 @@ fn f(bool) -> [u64] if {
     12345
 } else {
     1 2 3
-    c.exit
+    exit
 }
 
 fn main() {

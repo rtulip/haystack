@@ -15,7 +15,7 @@ fn Slice.resize<T>(&mut.Slice<T>: self) {
 
     self->cap Slice.new_size as [new_cap]
 
-    (self->data #&mut.u8 cast)
+    (self->data #&mut.c.void cast)
     (new_cap #T sizeof *) 
     realloc #&mut.T cast
     

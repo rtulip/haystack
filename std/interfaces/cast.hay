@@ -6,4 +6,6 @@ impl<T> Cast<T T> {}
 impl<From Into> Cast<&From &Into> {}
 impl<From Into> Cast<&mut.From &mut.Into> {}
 impl Cast<bool u8> {}
-impl<T> Cast<u64 &mut.T>{}
+impl<T> Cast<u64 &mut.T> {}
+impl Cast<u64 c.int> {}
+impl Cast<c.int u64> {}

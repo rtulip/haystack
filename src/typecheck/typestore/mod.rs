@@ -37,7 +37,7 @@ use crate::{
     },
 };
 
-use super::constraint::ConstraintOrigin;
+use super::{constraint::ConstraintOrigin, typ::type_id::ExternTypeId};
 
 pub mod inference;
 
@@ -75,6 +75,7 @@ pub struct MemberInfo {
 pub struct TypeStore<M> {
     structs: Vec<StructDef>,
     enums: Vec<EnumDef>,
+    externs: usize,
     types: Vec<Type>,
     interned: HashMap<Type, TypeId>,
 
@@ -101,6 +102,7 @@ where
             structs: vec![],
             enums: vec![],
             types: Vec::from(builtins.clone()),
+            externs: 0,
             interned: HashMap::from_iter(
                 builtins
                     .into_iter()
@@ -198,6 +200,14 @@ where
 
         self.enums.push(def);
         (tid, eid)
+    }
+
+    pub fn add_extern(&mut self) -> (TypeId, ExternTypeId) {
+        let etid = ExternTypeId(self.externs);
+        self.externs += 1;
+
+        let tid = self.intern(Type::Extern(etid));
+        (tid, etid)
     }
 
     pub fn intern(&mut self, ty: Type) -> TypeId {
@@ -1553,7 +1563,7 @@ where
             | Type::Function(_)
             | Type::Pointer(_)
             | Type::Type(_)
-            | Type::Projection(_) 
+            | Type::Projection(_)
             | Type::Extern(_) => todo!("Can't pack into a {}", self.fmt(tid)),
         }
     }
@@ -2607,6 +2617,15 @@ where
             }
             (Type::TypeVar(var), _) => self.unify_typevar(var, right_tid),
             (_, Type::TypeVar(var)) => self.unify_typevar(var, left_tid),
+            (Type::Extern(left), Type::Extern(right)) if left == right => {
+                Ok(InferenceStatus::Solved)
+            }
+            (Type::Extern(_), _) | (_, Type::Extern(_)) => {
+                Err(InferenceErrorKind::TypesIncompatible {
+                    expected: left_tid,
+                    found: right_tid,
+                })
+            }
             (Type::Type(left), Type::Type(right)) => self.unify_ty_ty(env, left, right, meta),
             (Type::Type(_), _) | (_, Type::Type(_)) => Err(InferenceErrorKind::TypesIncompatible {
                 expected: left_tid,
@@ -3928,7 +3947,7 @@ where
             Type::TypeVar(_)
             | Type::RigidTypeVar(_)
             | Type::Builtin(_)
-            | Type::Extern(_) 
+            | Type::Extern(_)
             | Type::Function(_)
             | Type::Pointer(_)
             | Type::Struct(_)

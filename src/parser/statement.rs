@@ -10,7 +10,6 @@ pub struct FunctionDefinition<'src> {
     pub expr: ParseExpr<'src>,
 }
 
-
 pub struct InterfaceFunctionDefinition<'src> {
     pub name: Token<'src>,
     pub params: Vec<ParseType<'src>>,
@@ -45,7 +44,6 @@ pub struct InterfaceImpl<'src> {
     pub associated_types: Vec<(Token<'src>, ParseType<'src>)>,
     pub impls: Vec<FunctionDefinition<'src>>,
 }
-
 
 pub struct FunctionDeclaration<'src> {
     pub name: Token<'src>,

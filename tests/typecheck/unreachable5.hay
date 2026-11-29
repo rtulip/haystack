@@ -1,1 +1,1 @@
-fn main() while 1 c.exit do {}
+fn main() while 1 exit do {}

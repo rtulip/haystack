@@ -1,7 +1,9 @@
 extern include "<stdio.h>"
+extern include "<stdlib.h>"
 
 extern type int as c.int
+extern type void as c.void
 
-extern fn exit as c.exit(u64) -> !
-extern fn printf(&char ...) -> [u64]
-extern fn realloc(&mut.u8 u64) -> [&mut.u8]
+extern fn exit as c.exit(c.int) -> !
+extern fn printf(&char ...) -> [c.int]
+extern fn realloc(&mut.c.void u64) -> [&mut.c.void]

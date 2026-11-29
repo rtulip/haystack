@@ -1,9 +1,13 @@
 use std::{fmt::Debug, matches, panic};
 
 use crate::typecheck::{
-    constraint::ConstraintOrigin, environment::{TypeClassId, Variance}, typ::{
-        type_id::{EnumId, ExternTypeId, StructId, TypeId}, type_var::TypeVar,
-    }, typestore::{TypeStore, inference::InferenceError},
+    constraint::ConstraintOrigin,
+    environment::{TypeClassId, Variance},
+    typ::{
+        type_id::{EnumId, ExternTypeId, StructId, TypeId},
+        type_var::TypeVar,
+    },
+    typestore::{inference::InferenceError, TypeStore},
 };
 
 pub type Stack = Vec<TypeId>;

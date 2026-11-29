@@ -3,6 +3,7 @@ extern include "<stdlib.h>"
 
 extern type int as c.int
 extern type void as c.void
+extern type long as c.long
 
 extern fn exit as c.exit(c.int) -> !
 extern fn printf(&char ...) -> [c.int]

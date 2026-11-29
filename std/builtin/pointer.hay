@@ -16,3 +16,14 @@ impl<T> Add<&mut.T u64> {
 fn __null<T>() -> [&mut.T] {
     0 #&mut.T cast
 }
+
+impl<T> Compare<&mut.T &mut.T> {
+    fn eq(&mut.T: left &mut.T: right) -> [bool] {
+        left #u64 __unchecked_cast
+        right #u64 __unchecked_cast ==
+    }
+    fn lt(&mut.T: left &mut.T: right) -> [bool] {
+        left #u64 __unchecked_cast
+        right #u64 __unchecked_cast <
+    }
+}

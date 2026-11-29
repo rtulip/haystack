@@ -9,3 +9,5 @@ impl Cast<bool u8> {}
 impl<T> Cast<u64 &mut.T> {}
 impl Cast<u64 c.int> {}
 impl Cast<c.int u64> {}
+impl Cast<u64 c.long> {}
+impl Cast<c.long u64> {}

@@ -8,3 +8,9 @@ fn dup<T>(T: t) -> [T T] { t t }
 fn typeof<T>(T: _) -> [Type<T>] #T
 fn hint<T>(T Type<T>) -> [T] drop
 fn swap<A B>(A: a B: b) -> [B A] { b a }
+
+fn not(bool) -> [bool] if {
+    false
+} else {
+    true
+}

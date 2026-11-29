@@ -57,6 +57,11 @@ pub struct ExternInclude<'src> {
     pub include: Token<'src>,
 }
 
+pub struct ExternType<'src> {
+    pub name: Token<'src>,
+    pub alias: Option<Token<'src>>,
+}
+
 pub enum Statememt<'src> {
     FunctionDefinition(FunctionDefinition<'src>),
     StructDefinition(StructDefinition<'src>),
@@ -64,5 +69,6 @@ pub enum Statememt<'src> {
     InterfaceDefinition(InterfaceDefinition<'src>),
     InterfaceImpl(InterfaceImpl<'src>),
     ExternFunctionDeclaratoin(FunctionDeclaration<'src>),
-    ExternInclude(ExternInclude<'src>)
+    ExternInclude(ExternInclude<'src>),
+    ExternType(ExternType<'src>),
 }

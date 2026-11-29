@@ -248,6 +248,7 @@ where
         match t {
             Type::TypeVar(type_var) => write!(w, "TV({})", type_var.0),
             Type::RigidTypeVar(type_var) => write!(w, "RV({})", type_var.0),
+            Type::Extern(e_tid) => write!(w, "Extern({})", e_tid.0),
             Type::Builtin(builtin_type) => match builtin_type {
                 BuiltinType::U8 => write!(w, "u8"),
                 BuiltinType::U64 => write!(w, "u64"),
@@ -393,7 +394,7 @@ where
             Type::RigidTypeVar(_) => {
                 unreachable!("Rigid Type Vars should not be used before type checking")
             }
-            Type::Builtin(_) => None,
+            Type::Builtin(_) | Type::Extern(_) => None,
             Type::Function(f) => {
                 let input_variance = f.input.iter().fold(None, |result, tid| {
                     let variance = self
@@ -504,7 +505,7 @@ where
             .get(tid)
             .expect("All TypeIds must be present in typestore")
         {
-            Type::Builtin(_) | Type::RigidTypeVar(_) => (HashSet::new(), tid),
+            Type::Builtin(_) | Type::RigidTypeVar(_) | Type::Extern(_) => (HashSet::new(), tid),
             Type::Type(tid) => {
                 let (unbound, tid) = self.substitute_one(*tid);
                 let tid = self.intern(Type::Type(tid));
@@ -943,8 +944,7 @@ where
             Type::TypeVar(type_var) => {
                 vars.insert(*type_var);
             }
-            Type::RigidTypeVar(type_var) => (),
-            Type::Builtin(builtin_type) => (),
+            Type::RigidTypeVar(_) | Type::Builtin(_) | Type::Extern(_) => (),
             Type::Function(func) => {
                 for tid in func.input.iter().chain(match &func.output {
                     StackState::Reachable(output) => output.iter(),
@@ -986,7 +986,7 @@ where
         meta: &M,
     ) -> TypeId {
         match self.get(tid).expect("All TypeIds should be resolvable") {
-            Type::Builtin(_) | Type::RigidTypeVar(_) => tid,
+            Type::Builtin(_) | Type::RigidTypeVar(_) | Type::Extern(_) => tid,
             Type::TypeVar(var) => *fresh.get(var).unwrap_or(&tid),
             Type::Function(func) => {
                 let func = func.clone();
@@ -1441,7 +1441,7 @@ where
                     tid
                 }
             }
-            Type::RigidTypeVar(_) | Type::Builtin(_) => tid,
+            Type::RigidTypeVar(_) | Type::Builtin(_) | Type::Extern(_) => tid,
             Type::Function(function_type) => {
                 let input = self.instantiate_tids(&function_type.input, bindings);
                 let output = match &function_type.output {
@@ -1553,7 +1553,8 @@ where
             | Type::Function(_)
             | Type::Pointer(_)
             | Type::Type(_)
-            | Type::Projection(_) => todo!("Can't pack into a {}", self.fmt(tid)),
+            | Type::Projection(_) 
+            | Type::Extern(_) => todo!("Can't pack into a {}", self.fmt(tid)),
         }
     }
 
@@ -1582,7 +1583,8 @@ where
             | Type::Function(_)
             | Type::Pointer(_)
             | Type::Type(_)
-            | Type::Projection(_) => todo!("Can't pack into a {}", self.fmt(tid)),
+            | Type::Projection(_)
+            | Type::Extern(_) => todo!("Can't pack into a {}", self.fmt(tid)),
         }
     }
 
@@ -2399,6 +2401,7 @@ where
     ) -> Result<(Type, TypeId), InferenceErrorKind> {
         match self.get(tid).expect("Type Ids should be resolvable") {
             Type::Builtin(b) => Ok((Type::Builtin(*b), tid)),
+            Type::Extern(e) => Ok((Type::Extern(*e), tid)),
             Type::TypeVar(var) => match self.lookup.get(*var).clone() {
                 Some(tid) => self.normalize_ty(env, tid, meta),
                 None => Ok((Type::TypeVar(*var), tid)),
@@ -3731,6 +3734,7 @@ where
             Type::TypeVar(_)
             | Type::RigidTypeVar(_)
             | Type::Builtin(_)
+            | Type::Extern(_)
             | Type::Function(_)
             | Type::Pointer(_)
             | Type::Tuple(_)
@@ -3820,7 +3824,7 @@ where
                     tid
                 }
             }
-            Type::Builtin(_) => tid,
+            Type::Builtin(_) | Type::Extern(_) => tid,
             Type::Function(func) => {
                 let mut func = func.clone();
                 func.input = func
@@ -3924,6 +3928,7 @@ where
             Type::TypeVar(_)
             | Type::RigidTypeVar(_)
             | Type::Builtin(_)
+            | Type::Extern(_) 
             | Type::Function(_)
             | Type::Pointer(_)
             | Type::Struct(_)
@@ -3956,6 +3961,7 @@ where
             Type::RigidTypeVar(_) => true,
             Type::Builtin(BuiltinType::CVarArgs) => true,
             Type::Builtin(_) => false,
+            Type::Extern(_) => false,
             Type::Function(func) => func
                 .input
                 .iter()
@@ -4005,7 +4011,7 @@ where
 
     pub fn lower(&mut self, tid: TypeId) -> TypeId {
         match self.get(tid).unwrap().clone() {
-            Type::Builtin(_) | Type::TypeVar(_) => tid,
+            Type::Builtin(_) | Type::TypeVar(_) | Type::Extern(_) => tid,
             Type::RigidTypeVar(tyvar) => self.intern(Type::TypeVar(tyvar)),
             Type::Function(FunctionType { input, output }) => {
                 let input = input.into_iter().map(|tid| self.lower(tid)).collect();

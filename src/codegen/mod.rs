@@ -132,6 +132,7 @@ where
             Type::TypeVar(_) => todo!(),
             Type::RigidTypeVar(_) => todo!(),
             Type::Builtin(_) => (),
+            Type::Extern(_) => (),
             Type::Function(f) => {
                 if (!f.input.is_empty()) {
                     writeln!(self.w, "struct {};", Self::format_function_input(*tid))?;
@@ -279,6 +280,7 @@ where
         writeln!(self.w, "// {}", (*self.typestore).fmt(tid));
         match self.typestore.get(tid).unwrap().clone() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
+            Type::Extern(e_tid) => todo!(),
             Type::Builtin(builtin_type) => {
                 let c_type = match builtin_type {
                     BuiltinType::U8 => "uint8_t",
@@ -1531,7 +1533,7 @@ where
     fn type_dependencies(typestore: &mut TypeStore<Token<'_>>, tid: TypeId) -> Vec<TypeId> {
         match typestore.get(tid).unwrap() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
-            Type::Builtin(_) => vec![],
+            Type::Builtin(_) | Type::Extern(_) => vec![],
             Type::Function(f) => {
                 let f = f.clone();
                 let mut dependencies = vec![];

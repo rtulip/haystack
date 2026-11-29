@@ -1,13 +1,9 @@
 use std::{fmt::Debug, matches, panic};
 
 use crate::typecheck::{
-    constraint::ConstraintOrigin,
-    environment::{TypeClassId, Variance},
-    typ::{
-        type_id::{EnumId, StructId, TypeId},
-        type_var::TypeVar,
-    },
-    typestore::{inference::InferenceError, TypeStore},
+    constraint::ConstraintOrigin, environment::{TypeClassId, Variance}, typ::{
+        type_id::{EnumId, ExternTypeId, StructId, TypeId}, type_var::TypeVar,
+    }, typestore::{TypeStore, inference::InferenceError},
 };
 
 pub type Stack = Vec<TypeId>;
@@ -227,6 +223,7 @@ pub enum Type {
     Variant(VariantType),
     Type(TypeId),
     Projection(Projection),
+    Extern(ExternTypeId),
 }
 
 impl Type {
@@ -263,7 +260,8 @@ impl Type {
             | Type::Builtin(BuiltinType::Bool)
             | Type::Builtin(BuiltinType::Char)
             | Type::Function(_)
-            | Type::Pointer(_) => true,
+            | Type::Pointer(_)
+            | Type::Extern(_) => true,
         }
     }
 }

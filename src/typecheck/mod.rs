@@ -9,7 +9,7 @@ use std::{
 use crate::{
     error::HayError, lex::token::{Intrinsic, Literal, Token}, parser::{
         argument::Argument, expr::{ParseExpr, ParseExprKind}, signature::Signature, statement::{
-            EnumDefinition, ExternInclude, FunctionDeclaration, FunctionDefinition, InterfaceDefinition, InterfaceFunctionDefinition, InterfaceImpl as ParseInterfaceImpl, Statememt, StructDefinition,
+            EnumDefinition, ExternInclude, ExternType, FunctionDeclaration, FunctionDefinition, InterfaceDefinition, InterfaceFunctionDefinition, InterfaceImpl as ParseInterfaceImpl, Statememt, StructDefinition,
         }, typ::{ParamatarizedIdent, ParseType, ParseTypePath},
     }, typecheck::{
         constraint::ConstraintOrigin, environment::{
@@ -866,6 +866,7 @@ impl<'src> TypeCheck<'src> {
                 BuiltinType::Char => "char".into(),
                 BuiltinType::CVarArgs => "...".into(),
             },
+            Type::Extern(_) => todo!(),
             Type::Function(func) => {
                 let mut s = format!("fn{}", self.format_stack(&func.input, '(', ')'));
                 match &func.output {
@@ -2068,6 +2069,38 @@ impl<'src> TypeCheck<'src> {
         Ok((var, name, tid))
     }
 
+    fn bind_extern_type(&mut self, ty: &ExternType<'src>) -> Result<(), HayError> {
+
+        // let (tid, sid) = self.typestore.add_struct(def);
+        todo!();
+
+        let tid = TypeId(0);
+
+        // Add the struct to the global scope.
+        if let Some(_) = self
+            .scope
+            .insert_tid(ty.name.lexeme.into(), tid, ty.name.clone())
+        {
+            todo!("Error type already defined")
+        }
+        if let Some(_) = self.symbols.insert_tid(
+            tid,
+            TypeInfo {
+                name: ty.name.lexeme.into(),
+                token: Some(ty.name.clone()),
+            },
+        ) {
+            todo!()
+        }
+
+        // if let Some(_) = self.symbols.insert_struct(sid, ty.name.clone()) {
+        //     todo!()
+        // }
+
+        Ok(())
+
+    }
+
     fn create_bindings(
         &mut self,
         statements: &[Statememt<'src>],
@@ -2087,6 +2120,7 @@ impl<'src> TypeCheck<'src> {
                 Statememt::ExternInclude(include) => extern_includes.push(ExternInclude {
                     include: include.include.clone()
                 }),
+                Statememt::ExternType(ty) => self.bind_extern_type(ty)?,
             }
         }
 
@@ -2124,6 +2158,7 @@ impl<'src> TypeCheck<'src> {
                 }
                 Statememt::ExternFunctionDeclaratoin(_) => (),
                 Statememt::ExternInclude(_) => (),
+                Statememt::ExternType(_) => (),
             }
         }
 
@@ -2219,7 +2254,7 @@ impl<'a, 'src> MonoContext<'a, 'src> {
                 Type::TypeVar(_) | Type::RigidTypeVar(_) => {
                     concrete.insert(tid);
                 }
-                Type::Builtin(_) => (),
+                Type::Builtin(_) | Type::Extern(_) => (),
                 Type::Function(f) => {
                     f.input.iter().for_each(|tid| {
                         concrete.extend(self.request_type_inner(*tid, substitutions))

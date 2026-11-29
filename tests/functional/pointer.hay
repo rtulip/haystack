@@ -3,7 +3,7 @@ fn new<T>(Type<T>) -> [&mut.T] {
 }
 
 fn free<T>(&mut.T) {
-    #&mut.u8 cast
+    #&mut.c.void cast
     0 realloc drop
 }
 

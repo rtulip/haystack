@@ -6,6 +6,8 @@ use std::{
     format, todo, unreachable, vec,
 };
 
+use typ::type_id::ExternTypeId;
+
 use crate::{
     error::HayError,
     lex::token::{Intrinsic, Literal, Token},
@@ -14,9 +16,9 @@ use crate::{
         expr::{ParseExpr, ParseExprKind},
         signature::Signature,
         statement::{
-            EnumDefinition, FunctionDeclaration, FunctionDefinition, InterfaceDefinition,
-            InterfaceFunctionDefinition, InterfaceImpl as ParseInterfaceImpl, Statememt,
-            StructDefinition,
+            EnumDefinition, ExternInclude, ExternType, FunctionDeclaration, FunctionDefinition,
+            InterfaceDefinition, InterfaceFunctionDefinition, InterfaceImpl as ParseInterfaceImpl,
+            Statememt, StructDefinition,
         },
         typ::{ParamatarizedIdent, ParseType, ParseTypePath},
     },
@@ -77,6 +79,7 @@ struct SymbolTable<'src> {
     types: HashMap<TypeId, TypeInfo<'src>>,
     vars: HashMap<Var, VarInfo<'src>>,
     enums: HashMap<EnumId, Token<'src>>,
+    externs: HashMap<ExternTypeId, Token<'src>>,
     structs: HashMap<StructId, Token<'src>>,
     interfaces: HashMap<TypeClassId, Token<'src>>,
     variants: HashMap<(EnumId, usize), Token<'src>>,
@@ -120,6 +123,7 @@ impl<'src> SymbolTable<'src> {
             vars: HashMap::new(),
             enums: HashMap::new(),
             structs: HashMap::new(),
+            externs: HashMap::new(),
             variants: HashMap::new(),
             members: HashMap::new(),
             interfaces: HashMap::new(),
@@ -158,6 +162,10 @@ impl<'src> SymbolTable<'src> {
 
     pub fn insert_var(&mut self, var: Var, info: VarInfo<'src>) -> Option<VarInfo<'src>> {
         self.vars.insert(var, info)
+    }
+
+    pub fn insert_extern(&mut self, etid: ExternTypeId, token: Token<'src>) -> Option<Token<'src>> {
+        self.externs.insert(etid, token)
     }
 }
 
@@ -349,6 +357,12 @@ impl<'src> Scope<'src> {
         assert!(self.scopes.len() > 1);
         self.scopes.pop();
     }
+}
+
+pub struct ProgramExternInfo<'src> {
+    pub fns: Vec<(Var, &'src str, TypeId)>,
+    pub includes: Vec<ExternInclude<'src>>,
+    pub types: HashMap<ExternTypeId, &'src str>,
 }
 
 impl<'src> TypeCheck<'src> {
@@ -881,6 +895,7 @@ impl<'src> TypeCheck<'src> {
                 BuiltinType::Char => "char".into(),
                 BuiltinType::CVarArgs => "...".into(),
             },
+            Type::Extern(_) => todo!(),
             Type::Function(func) => {
                 let mut s = format!("fn{}", self.format_stack(&func.input, '(', ')'));
                 match &func.output {
@@ -2075,14 +2090,58 @@ impl<'src> TypeCheck<'src> {
 
         self.env.bind_scheme(var, scheme);
 
-        Ok((var, &func.name.lexeme, tid))
+        let name = match &func.alias {
+            Some(alias) => alias.lexeme,
+            None => func.name.lexeme,
+        };
+
+        Ok((var, name, tid))
+    }
+
+    fn bind_extern_type(
+        &mut self,
+        ty: &ExternType<'src>,
+    ) -> Result<(ExternTypeId, &'src str), HayError> {
+        let (tid, etid) = self.typestore.add_extern();
+
+        // Add the struct to the global scope.
+        if let Some(_) = self
+            .scope
+            .insert_tid(ty.name.lexeme.into(), tid, ty.name.clone())
+        {
+            todo!("Error type already defined")
+        }
+        if let Some(_) = self.symbols.insert_tid(
+            tid,
+            TypeInfo {
+                name: ty.name.lexeme.into(),
+                token: Some(ty.name.clone()),
+            },
+        ) {
+            todo!()
+        }
+
+        if let Some(_) = self.symbols.insert_extern(etid, ty.name.clone()) {
+            todo!()
+        }
+
+        let name = match &ty.alias {
+            Some(alias) => alias.lexeme,
+            None => ty.name.lexeme,
+        };
+
+        Ok((etid, name))
     }
 
     fn create_bindings(
         &mut self,
         statements: &[Statememt<'src>],
-    ) -> Result<Vec<(Var, &'src str, TypeId)>, HayError> {
-        let mut externs = vec![];
+    ) -> Result<ProgramExternInfo<'src>, HayError> {
+        let mut info = ProgramExternInfo {
+            fns: vec![],
+            includes: vec![],
+            types: HashMap::new(),
+        };
         for statement in statements {
             match statement {
                 Statememt::StructDefinition(s) => self.bind_struct_def(s)?,
@@ -2091,12 +2150,19 @@ impl<'src> TypeCheck<'src> {
                 Statememt::InterfaceDefinition(iface) => self.bind_interface_def(iface)?,
                 Statememt::InterfaceImpl(iface_impl) => self.bind_interface_impl(iface_impl)?,
                 Statememt::ExternFunctionDeclaratoin(func) => {
-                    externs.push(self.bind_function_declaration(func)?);
+                    info.fns.push(self.bind_function_declaration(func)?);
+                }
+                Statememt::ExternInclude(include) => info.includes.push(ExternInclude {
+                    include: include.include.clone(),
+                }),
+                Statememt::ExternType(ty) => {
+                    let (etid, name) = self.bind_extern_type(ty)?;
+                    assert!(info.types.insert(etid, name).is_none());
                 }
             }
         }
 
-        Ok(externs)
+        Ok(info)
     }
 
     fn type_check_statements(
@@ -2128,7 +2194,9 @@ impl<'src> TypeCheck<'src> {
                         world.add_func(var, func);
                     }
                 }
-                Statememt::ExternFunctionDeclaratoin(func) => (),
+                Statememt::ExternFunctionDeclaratoin(_) => (),
+                Statememt::ExternInclude(_) => (),
+                Statememt::ExternType(_) => (),
             }
         }
 
@@ -2142,7 +2210,7 @@ impl<'src> TypeCheck<'src> {
             TypedWorld<'src>,
             TypeStore<Token<'src>>,
             Environment,
-            Vec<(Var, &'src str, TypeId)>,
+            ProgramExternInfo<'src>,
             Option<Var>,
         ),
         HayError,
@@ -2224,7 +2292,7 @@ impl<'a, 'src> MonoContext<'a, 'src> {
                 Type::TypeVar(_) | Type::RigidTypeVar(_) => {
                     concrete.insert(tid);
                 }
-                Type::Builtin(_) => (),
+                Type::Builtin(_) | Type::Extern(_) => (),
                 Type::Function(f) => {
                     f.input.iter().for_each(|tid| {
                         concrete.extend(self.request_type_inner(*tid, substitutions))

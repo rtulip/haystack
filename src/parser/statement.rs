@@ -10,11 +10,6 @@ pub struct FunctionDefinition<'src> {
     pub expr: ParseExpr<'src>,
 }
 
-pub struct FunctionDeclaration<'src> {
-    pub name: Token<'src>,
-    pub signature: Signature<'src>,
-}
-
 pub struct InterfaceFunctionDefinition<'src> {
     pub name: Token<'src>,
     pub params: Vec<ParseType<'src>>,
@@ -50,11 +45,28 @@ pub struct InterfaceImpl<'src> {
     pub impls: Vec<FunctionDefinition<'src>>,
 }
 
+pub struct FunctionDeclaration<'src> {
+    pub name: Token<'src>,
+    pub signature: Signature<'src>,
+    pub alias: Option<Token<'src>>,
+}
+
+pub struct ExternInclude<'src> {
+    pub include: Token<'src>,
+}
+
+pub struct ExternType<'src> {
+    pub name: Token<'src>,
+    pub alias: Option<Token<'src>>,
+}
+
 pub enum Statememt<'src> {
     FunctionDefinition(FunctionDefinition<'src>),
-    ExternFunctionDeclaratoin(FunctionDeclaration<'src>),
     StructDefinition(StructDefinition<'src>),
     EnumDefinition(EnumDefinition<'src>),
     InterfaceDefinition(InterfaceDefinition<'src>),
     InterfaceImpl(InterfaceImpl<'src>),
+    ExternFunctionDeclaratoin(FunctionDeclaration<'src>),
+    ExternInclude(ExternInclude<'src>),
+    ExternType(ExternType<'src>),
 }

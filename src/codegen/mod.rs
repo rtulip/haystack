@@ -8,6 +8,7 @@ use std::{
 
 use crate::{
     lex::token::Token,
+    parser::statement::ExternInclude,
     typecheck::{
         environment::Environment,
         expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var},
@@ -20,7 +21,7 @@ use crate::{
             type_id::{EnumId, StructId, TypeId},
         },
         typestore::{MemberAccess, TypeStore},
-        TypedFunction,
+        ProgramExternInfo, TypedFunction,
     },
 };
 
@@ -32,7 +33,7 @@ where
     types: &'a Vec<TypeId>,
     fns: &'a [(Var, TypedFunction<'src>)],
     env: &'a Environment,
-    externs: &'a HashMap<Var, (&'src str, TypeId)>,
+    externs: &'a ProgramExternInfo<'src>,
     w: &'a mut W,
     ident_count: usize,
     type_lookup: HashMap<Var, TypeId>,
@@ -116,11 +117,27 @@ where
         )
     }
 
+    fn generate_extern_include(&mut self, include: &ExternInclude) -> std::fmt::Result {
+        if include.include.lexeme.starts_with('<') && include.include.lexeme.ends_with('>') {
+            writeln!(self.w, "#include {}", include.include.lexeme)
+        } else {
+            writeln!(self.w, "#include \"{}\"", include.include.lexeme)
+        }
+    }
+
+    fn generate_extern_includes(&mut self, includes: &[ExternInclude<'_>]) -> std::fmt::Result {
+        for include in includes {
+            self.generate_extern_include(include)?;
+        }
+        Ok(())
+    }
+
     fn forward_declare_tid(&mut self, tid: &TypeId) -> std::fmt::Result {
         match self.typestore.get(*tid).unwrap() {
             Type::TypeVar(_) => todo!(),
             Type::RigidTypeVar(_) => todo!(),
             Type::Builtin(_) => (),
+            Type::Extern(_) => (),
             Type::Function(f) => {
                 if (!f.input.is_empty()) {
                     writeln!(self.w, "struct {};", Self::format_function_input(*tid))?;
@@ -168,6 +185,13 @@ where
                 let modifier = Self::format_mutability(p.mutability);
                 format!("{modifier}{}*", self.format_c_compat_type(p.tid))
             }
+            Type::Extern(etid) => String::from(
+                *self
+                    .externs
+                    .types
+                    .get(etid)
+                    .expect("Extern types should be resolveable"),
+            ),
             ty => unreachable!("{ty:?}"),
         }
     }
@@ -268,6 +292,14 @@ where
         writeln!(self.w, "// {}", (*self.typestore).fmt(tid));
         match self.typestore.get(tid).unwrap().clone() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
+            Type::Extern(e_tid) => {
+                writeln!(
+                    self.w,
+                    "typedef {} {};",
+                    self.externs.types.get(&e_tid).unwrap(),
+                    Self::format_tid(tid)
+                )?;
+            }
             Type::Builtin(builtin_type) => {
                 let c_type = match builtin_type {
                     BuiltinType::U8 => "uint8_t",
@@ -277,7 +309,7 @@ where
                     BuiltinType::CVarArgs => unreachable!(),
                 };
 
-                writeln!(self.w, "typedef {c_type} {};", Self::format_tid(tid));
+                writeln!(self.w, "typedef {c_type} {};", Self::format_tid(tid))?;
             }
             Type::Function(f) => {
                 self.declare_function_input(tid, &f.input)?;
@@ -603,7 +635,7 @@ where
         var: &Var,
         stack: &mut Vec<(TypeId, usize)>,
     ) -> std::fmt::Result {
-        if let Some((name, tid)) = self.externs.get(var) {
+        if let Some((_, name, tid)) = self.externs.fns.iter().find(|(v, _, _)| (v == var)) {
             self.generate_extern_function_call(name, *tid, stack)
         } else {
             let tid = *self
@@ -1520,7 +1552,7 @@ where
     fn type_dependencies(typestore: &mut TypeStore<Token<'_>>, tid: TypeId) -> Vec<TypeId> {
         match typestore.get(tid).unwrap() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
-            Type::Builtin(_) => vec![],
+            Type::Builtin(_) | Type::Extern(_) => vec![],
             Type::Function(f) => {
                 let f = f.clone();
                 let mut dependencies = vec![];
@@ -1636,7 +1668,7 @@ where
         types: &'a Vec<TypeId>,
         fns: &'a [(Var, TypedFunction<'src>)],
         env: &'a Environment,
-        extern_fns: &'a [(Var, &'src str, TypeId)],
+        externs: &'a ProgramExternInfo<'src>,
         entry: (Var, TypeId),
     ) -> std::fmt::Result {
         let types = Self::order_types(typestore, types);
@@ -1648,7 +1680,8 @@ where
             assert!(type_lookup.insert(*var, tid).is_none());
         });
 
-        extern_fns
+        externs
+            .fns
             .iter()
             .for_each(|(var, _, tid)| assert!(type_lookup.insert(*var, *tid).is_none()));
 
@@ -1657,11 +1690,7 @@ where
             types: &types,
             fns,
             env,
-            externs: &HashMap::from_iter(
-                extern_fns
-                    .iter()
-                    .map(|(var, name, tid)| (*var, (*name, *tid))),
-            ),
+            externs,
             w,
             ident_count: 0,
             type_lookup,
@@ -1669,7 +1698,8 @@ where
 
         writeln!(&mut gen.w, "#include <stdint.h>")?;
         writeln!(&mut gen.w, "#include <stdbool.h>")?;
-        gen.declare_externs(extern_fns)?;
+        gen.generate_extern_includes(&externs.includes)?;
+        gen.declare_externs(&externs.fns)?;
         gen.forward_declare_types()?;
         writeln!(&mut gen.w);
         gen.declare_types()?;

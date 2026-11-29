@@ -21,8 +21,8 @@ use crate::{
         expr::{ParseExpr, ParseExprKind, ParseMatchExpr, ParsePlace},
         signature::Signature,
         statement::{
-            EnumDefinition, FunctionDefinition, InterfaceDefinition, InterfaceFunctionDefinition,
-            InterfaceImpl, Statememt, StructDefinition,
+            EnumDefinition, ExternInclude, ExternType, FunctionDefinition, InterfaceDefinition,
+            InterfaceFunctionDefinition, InterfaceImpl, Statememt, StructDefinition,
         },
         typ::{ParamatarizedIdent, ParseType, ParseTypePath},
     },
@@ -71,8 +71,7 @@ impl<'src> Parser<'src> {
             if self.is_at_end() {
                 break;
             }
-            let statements = self.parse_declaration()?;
-            self.statements.extend(statements)
+            self.parse_statement()?;
         }
 
         assert!(TokenKind::EoF == self.tokens.pop().unwrap().kind);
@@ -1072,9 +1071,24 @@ impl<'src> Parser<'src> {
         self.parse(tokens)
     }
 
-    fn parse_extern_function(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
+    fn parse_alias(&mut self) -> Result<Option<Token<'src>>, HayError> {
         self.strip_whitespace();
+        let ident = self.expect(TokenKind::ident())?;
+        self.strip_whitespace();
+
+        match self.matches(TokenKind::Keyword(Keyword::As)) {
+            Ok(token) => Ok(Some(ident)),
+            Err(_) => {
+                self.tokens.push(ident);
+                Ok(None)
+            }
+        }
+    }
+
+    fn parse_extern_function(&mut self) -> Result<Statememt<'src>, HayError> {
         let fn_keyword = self.expect(TokenKind::Keyword(Keyword::Function))?;
+
+        let alias = self.parse_alias()?;
         let (name, params, signature) = self.parse_function_def(fn_keyword)?;
 
         if params.len() != 0 {
@@ -1087,28 +1101,92 @@ impl<'src> Parser<'src> {
         Ok(Statememt::ExternFunctionDeclaratoin(FunctionDeclaration {
             name,
             signature,
+            alias,
         }))
     }
 
-    fn parse_declaration(&mut self) -> Result<Vec<Statememt<'src>>, HayError> {
+    fn parse_extern_include(&mut self) -> Result<Statememt<'src>, HayError> {
+        self.expect(TokenKind::Keyword(Keyword::Include))?;
+        self.strip_whitespace();
+        let mut include = self.expect(TokenKind::string())?;
+
+        include.lexeme = include
+            .lexeme
+            .strip_prefix('"')
+            .expect("String should be wrapped in quotes");
+        include.lexeme = include
+            .lexeme
+            .strip_suffix('"')
+            .expect("String should be wrapped in quotes");
+
+        Ok(Statememt::ExternInclude(ExternInclude { include }))
+    }
+
+    fn parse_extern_type(&mut self) -> Result<Statememt<'src>, HayError> {
+        self.expect(TokenKind::Keyword(Keyword::Type))?;
+        self.strip_whitespace();
+        let alias = self.parse_alias()?;
+        self.strip_whitespace();
+        let name = self.expect(TokenKind::ident())?;
+
+        Ok(Statememt::ExternType(ExternType { name, alias }))
+    }
+
+    fn parse_extern_statement(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
+        self.strip_whitespace();
+
+        let token = self.peek();
+        match &token.kind {
+            TokenKind::Keyword(Keyword::Function) => self.parse_extern_function(),
+            TokenKind::Keyword(Keyword::Include) => self.parse_extern_include(),
+            TokenKind::Keyword(Keyword::Type) => self.parse_extern_type(),
+            kind => {
+                return Err(HayError::new(
+                    format!("Unexpected token: {kind}"),
+                    token.loc.clone(),
+                ))
+            }
+        }
+    }
+
+    fn parse_statement(&mut self) -> Result<(), HayError> {
         self.strip_whitespace();
         let token = self.tokens.pop().unwrap();
         match &token.kind {
-            TokenKind::Keyword(Keyword::Function) => Ok(vec![self.parse_function(token)?]),
-            TokenKind::Keyword(Keyword::Struct) => Ok(vec![self.parse_struct(token)?]),
-            TokenKind::Keyword(Keyword::Enum) => Ok(vec![self.parse_enum(token)?]),
-            TokenKind::Keyword(Keyword::Interface) => Ok(vec![self.parse_interface(token)?]),
-            TokenKind::Keyword(Keyword::Impl) => Ok(vec![self.parse_impl(token)?]),
-            TokenKind::Keyword(Keyword::Include) => {
-                self.parse_include(token)?;
-                Ok(vec![])
+            TokenKind::Keyword(Keyword::Function) => {
+                let stmt = self.parse_function(token)?;
+                self.statements.push(stmt);
             }
-            TokenKind::Keyword(Keyword::Extern) => Ok(vec![self.parse_extern_function(token)?]),
-            TokenKind::EoF => Ok(vec![]),
-            kind => Err(HayError::new(
-                format!("Unexpected token: {kind}"),
-                token.loc,
-            )),
+            TokenKind::Keyword(Keyword::Struct) => {
+                let stmt = self.parse_struct(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Enum) => {
+                let stmt = self.parse_enum(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Interface) => {
+                let stmt = self.parse_interface(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Impl) => {
+                let stmt = self.parse_impl(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Extern) => {
+                let stmt = self.parse_extern_statement(token)?;
+                self.statements.push(stmt);
+            }
+            TokenKind::Keyword(Keyword::Include) => self.parse_include(token)?,
+            TokenKind::EoF => (),
+            kind => {
+                return Err(HayError::new(
+                    format!("Unexpected token: {kind}"),
+                    token.loc,
+                ))
+            }
         }
+
+        Ok(())
     }
 }

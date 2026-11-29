@@ -40,7 +40,7 @@ fn main() -> Result<(), HayError> {
 
     let statements = parser.finish();
 
-    let (world, mut typestore, mut env, externs, entry) = TypeCheck::build_world(statements)?;
+    let (world, mut typestore, mut env, extern_info, entry) = TypeCheck::build_world(statements)?;
     let Some(entry) = entry else {
         eprintln!("No main function found. Exiting after type checking");
         return Ok(());
@@ -49,7 +49,16 @@ fn main() -> Result<(), HayError> {
     let (types, fns, entry) = world.monomorphize(&mut typestore, &mut env, entry);
 
     let mut s = String::new();
-    CCodeGen::generate(&mut s, &mut typestore, &types, &fns, &env, &externs, entry).unwrap();
+    CCodeGen::generate(
+        &mut s,
+        &mut typestore,
+        &types,
+        &fns,
+        &env,
+        &extern_info,
+        entry,
+    )
+    .unwrap();
 
     let c_exe_path = Path::new("target/").join(filename);
     let c_source_path = c_exe_path.with_extension("c");

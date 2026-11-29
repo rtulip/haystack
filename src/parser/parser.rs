@@ -6,8 +6,7 @@ use std::{
 };
 
 use crate::{
-    error::HayError,
-    lex::{
+    error::HayError, lex::{
         base,
         scanner::Scanner,
         token::{
@@ -15,16 +14,10 @@ use crate::{
             Marker::{self, LeftParen},
             Operator, Token, TokenKind,
         },
-    },
-    parser::{
-        argument::Argument,
-        expr::{ParseExpr, ParseExprKind, ParseMatchExpr, ParsePlace},
-        signature::Signature,
-        statement::{
-            EnumDefinition, FunctionDefinition, InterfaceDefinition, InterfaceFunctionDefinition,
-            InterfaceImpl, Statememt, StructDefinition,
-        },
-        typ::{ParamatarizedIdent, ParseType, ParseTypePath},
+    }, parser::{
+        argument::Argument, expr::{ParseExpr, ParseExprKind, ParseMatchExpr, ParsePlace}, signature::Signature, statement::{
+            EnumDefinition, ExternInclude, FunctionDefinition, InterfaceDefinition, InterfaceFunctionDefinition, InterfaceImpl, Statememt, StructDefinition,
+        }, typ::{ParamatarizedIdent, ParseType, ParseTypePath},
     },
 };
 
@@ -1089,8 +1082,7 @@ impl<'src> Parser<'src> {
 
     }
 
-    fn parse_extern_function(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
-        self.strip_whitespace();
+    fn parse_extern_function(&mut self) -> Result<Statememt<'src>, HayError> {
         let fn_keyword = self.expect(TokenKind::Keyword(Keyword::Function))?;
 
         let alias = self.parse_alias()?;
@@ -1110,13 +1102,28 @@ impl<'src> Parser<'src> {
         }))
     }
 
+    fn parse_extern_include(&mut self) -> Result<Statememt<'src>, HayError> {
+        self.expect(TokenKind::Keyword(Keyword::Include))?;
+        self.strip_whitespace();
+        let mut include = self.expect(TokenKind::string())?; 
+        
+        include.lexeme = include.lexeme.strip_prefix('"').expect("String should be wrapped in quotes");
+        include.lexeme = include.lexeme.strip_suffix('"').expect("String should be wrapped in quotes");
+
+        Ok(Statememt::ExternInclude(ExternInclude {
+            include
+        }))
+
+    }
+
     fn parse_extern_statement(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
         
         self.strip_whitespace();
 
         let token = self.peek();
         match &token.kind {
-            TokenKind::Keyword(Keyword::Function) => self.parse_extern_function(start),
+            TokenKind::Keyword(Keyword::Function) => self.parse_extern_function(),
+            TokenKind::Keyword(Keyword::Include) => self.parse_extern_include(),
             kind => return Err(HayError::new(
                 format!("Unexpected token: {kind}"),
                 token.loc.clone(),

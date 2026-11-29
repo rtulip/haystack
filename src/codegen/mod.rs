@@ -7,20 +7,14 @@ use std::{
 };
 
 use crate::{
-    lex::token::Token,
-    typecheck::{
-        environment::Environment,
-        expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var},
-        func,
-        typ::{
+    lex::token::Token, parser::statement::ExternInclude, typecheck::{
+        TypedFunction, environment::Environment, expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var}, func, typ::{
             typ::{
                 BuiltinType, EnumDef, EnumType, FunctionType, Mutability, StackState, Type,
                 VariantType,
             },
             type_id::{EnumId, StructId, TypeId},
-        },
-        typestore::{MemberAccess, TypeStore},
-        TypedFunction,
+        }, typestore::{MemberAccess, TypeStore},
     },
 };
 
@@ -114,6 +108,23 @@ where
             Self::format_var(place.base),
             Self::format_projections(&place.projections)
         )
+    }
+
+    fn generate_extern_include(&mut self, include: &ExternInclude) -> std::fmt::Result {
+
+        if include.include.lexeme.starts_with('<') && include.include.lexeme.ends_with('>') {
+            writeln!(self.w, "#include {}", include.include.lexeme)
+        } else {
+            writeln!(self.w, "#include \"{}\"", include.include.lexeme)
+        }
+    }
+
+    fn generate_extern_includes(&mut self, includes: &[ExternInclude<'_>]) -> std::fmt::Result {
+
+        for include in includes {
+            self.generate_extern_include(include)?;
+        }
+        Ok(())
     }
 
     fn forward_declare_tid(&mut self, tid: &TypeId) -> std::fmt::Result {
@@ -1637,6 +1648,7 @@ where
         fns: &'a [(Var, TypedFunction<'src>)],
         env: &'a Environment,
         extern_fns: &'a [(Var, &'src str, TypeId)],
+        extern_includes: &'a [ExternInclude<'src>],
         entry: (Var, TypeId),
     ) -> std::fmt::Result {
         let types = Self::order_types(typestore, types);
@@ -1669,6 +1681,7 @@ where
 
         writeln!(&mut gen.w, "#include <stdint.h>")?;
         writeln!(&mut gen.w, "#include <stdbool.h>")?;
+        gen.generate_extern_includes(extern_includes)?;
         gen.declare_externs(extern_fns)?;
         gen.forward_declare_types()?;
         writeln!(&mut gen.w);

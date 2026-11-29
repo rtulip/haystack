@@ -7,39 +7,24 @@ use std::{
 };
 
 use crate::{
-    error::HayError,
-    lex::token::{Intrinsic, Literal, Token},
-    parser::{
-        argument::Argument,
-        expr::{ParseExpr, ParseExprKind},
-        signature::Signature,
-        statement::{
-            EnumDefinition, FunctionDeclaration, FunctionDefinition, InterfaceDefinition,
-            InterfaceFunctionDefinition, InterfaceImpl as ParseInterfaceImpl, Statememt,
-            StructDefinition,
-        },
-        typ::{ParamatarizedIdent, ParseType, ParseTypePath},
-    },
-    typecheck::{
-        constraint::ConstraintOrigin,
-        environment::{
+    error::HayError, lex::token::{Intrinsic, Literal, Token}, parser::{
+        argument::Argument, expr::{ParseExpr, ParseExprKind}, signature::Signature, statement::{
+            EnumDefinition, ExternInclude, FunctionDeclaration, FunctionDefinition, InterfaceDefinition, InterfaceFunctionDefinition, InterfaceImpl as ParseInterfaceImpl, Statememt, StructDefinition,
+        }, typ::{ParamatarizedIdent, ParseType, ParseTypePath},
+    }, typecheck::{
+        constraint::ConstraintOrigin, environment::{
             Coherence, Environment, Interface, InterfaceImpl, Scheme, TypeClassId, TypePredicate,
-        },
-        expr::{
+        }, expr::{
             Expr, ExprKind, IfExpr, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var,
-        },
-        func::Function,
-        typ::{
+        }, func::Function, typ::{
             typ::{
                 BuiltinType, EnumDef, EnumType, FunctionType, Mutability, Projection, StackState,
                 StructDef, Type,
             },
             type_id::{EnumId, StructId, TypeId},
             type_var::TypeVar,
-        },
-        typestore::{
-            inference::{InferenceError, InferenceErrorKind},
-            MemberLookup, TypeStore,
+        }, typestore::{
+            MemberLookup, TypeStore, inference::{InferenceError, InferenceErrorKind},
         },
     },
 };
@@ -2086,8 +2071,9 @@ impl<'src> TypeCheck<'src> {
     fn create_bindings(
         &mut self,
         statements: &[Statememt<'src>],
-    ) -> Result<Vec<(Var, &'src str, TypeId)>, HayError> {
-        let mut externs = vec![];
+    ) -> Result<(Vec<(Var, &'src str, TypeId)>, Vec<ExternInclude<'src>>), HayError> {
+        let mut extern_fns = vec![];
+        let mut extern_includes = vec![];
         for statement in statements {
             match statement {
                 Statememt::StructDefinition(s) => self.bind_struct_def(s)?,
@@ -2096,12 +2082,15 @@ impl<'src> TypeCheck<'src> {
                 Statememt::InterfaceDefinition(iface) => self.bind_interface_def(iface)?,
                 Statememt::InterfaceImpl(iface_impl) => self.bind_interface_impl(iface_impl)?,
                 Statememt::ExternFunctionDeclaratoin(func) => {
-                    externs.push(self.bind_function_declaration(func)?);
+                    extern_fns.push(self.bind_function_declaration(func)?);
                 }
+                Statememt::ExternInclude(include) => extern_includes.push(ExternInclude {
+                    include: include.include.clone()
+                }),
             }
         }
 
-        Ok(externs)
+        Ok((extern_fns, extern_includes))
     }
 
     fn type_check_statements(
@@ -2133,7 +2122,8 @@ impl<'src> TypeCheck<'src> {
                         world.add_func(var, func);
                     }
                 }
-                Statememt::ExternFunctionDeclaratoin(func) => (),
+                Statememt::ExternFunctionDeclaratoin(_) => (),
+                Statememt::ExternInclude(_) => (),
             }
         }
 
@@ -2147,7 +2137,7 @@ impl<'src> TypeCheck<'src> {
             TypedWorld<'src>,
             TypeStore<Token<'src>>,
             Environment,
-            Vec<(Var, &'src str, TypeId)>,
+            (Vec<(Var, &'src str, TypeId)>, Vec<ExternInclude<'src>>),
             Option<Var>,
         ),
         HayError,

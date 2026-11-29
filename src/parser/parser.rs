@@ -1071,9 +1071,29 @@ impl<'src> Parser<'src> {
         self.parse(tokens)
     }
 
+    fn parse_alias(&mut self) -> Result<Option<Token<'src>>, HayError> {
+
+        self.strip_whitespace();
+        let ident = self.expect(TokenKind::ident())?;
+        self.strip_whitespace();
+
+        match self.matches(TokenKind::Keyword(Keyword::As)) {
+            Ok(token) => {
+                Ok(Some(ident))
+            },
+            Err(_) => {
+                self.tokens.push(ident);
+                Ok(None)
+            }
+        }
+
+    }
+
     fn parse_extern_function(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
         self.strip_whitespace();
         let fn_keyword = self.expect(TokenKind::Keyword(Keyword::Function))?;
+
+        let alias = self.parse_alias()?;
         let (name, params, signature) = self.parse_function_def(fn_keyword)?;
 
         if params.len() != 0 {
@@ -1086,6 +1106,7 @@ impl<'src> Parser<'src> {
         Ok(Statememt::ExternFunctionDeclaratoin(FunctionDeclaration {
             name,
             signature,
+            alias
         }))
     }
 

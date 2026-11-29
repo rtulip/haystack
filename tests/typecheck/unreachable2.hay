@@ -1,4 +1,4 @@
-fn f() -> [u64] { "Exiting..." println 123 exit }
+fn f() -> [u64] { "Exiting..." println 123 c.exit }
 
 fn main() {
     f println

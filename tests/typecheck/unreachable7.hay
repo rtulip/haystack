@@ -1,7 +1,7 @@
 fn f(bool) -> ! if {
-    1 exit
+    1 c.exit
 } else {
-    2 exit
+    2 c.exit
 }
 
 fn main() -> ! {

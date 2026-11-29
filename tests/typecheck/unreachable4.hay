@@ -5,7 +5,7 @@ enum Foo {
 
 fn foo(Foo) -> [Str] match {
     Foo::Bar "Foo::Bar"
-    Foo::Baz { "Exiting..." println 1 exit }
+    Foo::Baz { "Exiting..." println 1 c.exit }
 }
 
 fn main() {

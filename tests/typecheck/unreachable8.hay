@@ -1,6 +1,6 @@
 fn f(bool) -> [u64] if {
     "Exiting..." println
-    234 exit
+    234 c.exit
 } else {
     12345
 }

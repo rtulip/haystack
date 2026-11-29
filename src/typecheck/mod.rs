@@ -2075,7 +2075,12 @@ impl<'src> TypeCheck<'src> {
 
         self.env.bind_scheme(var, scheme);
 
-        Ok((var, &func.name.lexeme, tid))
+        let name  = match &func.alias {
+            Some(alias) => alias.lexeme,
+            None => func.name.lexeme,
+        };
+
+        Ok((var, name, tid))
     }
 
     fn create_bindings(

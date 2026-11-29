@@ -13,6 +13,7 @@ pub struct FunctionDefinition<'src> {
 pub struct FunctionDeclaration<'src> {
     pub name: Token<'src>,
     pub signature: Signature<'src>,
+    pub alias: Option<Token<'src>>,
 }
 
 pub struct InterfaceFunctionDefinition<'src> {

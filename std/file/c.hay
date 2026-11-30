@@ -1,0 +1,17 @@
+extern include "<stdio.h>"
+
+extern type FILE as c.file
+
+extern fn fopen as c.fopen(&char &char) -> [&mut.c.file]
+extern fn fseek as c.fseek(&mut.c.file c.long c.int) -> [c.int]
+extern fn ftell as c.ftell(&mut.c.file) -> [c.long]
+extern fn fclose as c.fclose(&mut.c.file) -> [c.int]
+extern fn fread as c.fread(&mut.c.void usize usize &mut.c.file) -> [usize]
+
+fn __seek_end() -> [c.int] {
+    2 #c.int cast
+}
+
+fn __seek_set() -> [c.int] {
+    0 #c.int cast
+}

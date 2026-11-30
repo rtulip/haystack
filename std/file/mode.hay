@@ -1,0 +1,17 @@
+enum File.Mode {
+    Read
+    ReadBinary
+}
+
+fn File.Mode.cstr(File.Mode) -> [&char] match {
+    File.Mode::Read       "r"c
+    File.Mode::ReadBinary "rb"c 
+}
+
+fn File.Mode.read_binary() -> [File.Mode::ReadBinary] {
+    #File.Mode::ReadBinary pack
+}
+
+fn File.Mode.read() -> [File.Mode::Read] {
+    #File.Mode::Read pack
+}

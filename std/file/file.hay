@@ -1,0 +1,47 @@
+include "std/string.hay"
+struct File {
+    &mut.c.file: fp 
+}
+
+fn File.open(Str: s File.Mode: mode) -> [Result<File File.Error>] {
+    s->data mode File.Mode.cstr c.fopen as [fp]
+    fp __null == if {
+        s #File.Error::DoesNotExist pack #File.Error hint Err
+    } else {
+        fp #File pack Ok
+    }
+}
+
+fn File.close(File) {
+    ->fp c.fclose drop 
+}
+
+fn File.size(File) -> [u64] {
+    ->fp as [fp]
+    fp (0 #c.long cast) __seek_end c.fseek drop
+    fp c.ftell #u64 cast
+    fp (0 #c.long cast) __seek_set c.fseek drop
+}
+
+fn File.read_to_string(Str) -> [Result<String File.Error>] {
+
+    File.Mode.read_binary File.open match {
+        Result::Ok {
+            as [file]
+            file File.size as [len]
+            len Slice.with_cap as [slice]
+
+            (slice->data #&mut.c.void cast)
+            (#char sizeof #usize cast)
+            (len #usize cast)          
+            file->fp 
+            c.fread as [newlen]
+
+            slice len #Vec pack #String pack Ok
+
+            file File.close
+        }
+        Result::Err Err
+    }
+
+}

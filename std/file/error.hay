@@ -1,0 +1,15 @@
+enum File.Error {
+    Str: DoesNotExist
+}
+
+impl Print<File.Error> {
+
+    fn print(File.Error) match {
+        File.Error::DoesNotExist {
+            "File `"           print
+                               print
+            "` does not exist" print
+        }
+    }
+
+}

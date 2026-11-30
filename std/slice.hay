@@ -3,6 +3,17 @@ struct Slice<T> {
     u64: cap
 }
 
+fn Slice.with_cap<T>(u64: cap) -> [Slice<T>] {
+
+    __null
+    cap #T sizeof *
+    realloc #&mut.T cast
+
+    cap
+    #Slice pack 
+
+}
+
 fn Slice.new_size(u64: cap) -> [u64] {
     cap 0 == if {
         8

@@ -1,0 +1,163 @@
+
+enum Errno {
+    NoEntry
+    PermissionDenied
+    OperationNotPermitted
+    AlreadyExists
+    IsDirectory
+    NotDirectory
+    TooManyOpenFiles
+    SystemFileLimit
+    NoSpaceLeft
+    ReadOnlyFilesystem
+    NameTooLong
+    SymlinkLoop
+    OutOfMemory
+    Interrupted
+    InvalidArgument
+    IoError
+    c.int: Unknown
+}
+
+fn Errno.NoEntry() -> [Errno::NoEntry] {
+    #Errno::NoEntry pack 
+}
+
+fn Errno.PermissionDenied() -> [Errno::PermissionDenied] {
+    #Errno::PermissionDenied pack 
+}
+
+fn Errno.OperationNotPermitted() -> [Errno::OperationNotPermitted] {
+    #Errno::OperationNotPermitted pack 
+}
+
+fn Errno.AlreadyExists() -> [Errno::AlreadyExists] {
+    #Errno::AlreadyExists pack 
+}
+
+fn Errno.IsDirectory() -> [Errno::IsDirectory] {
+    #Errno::IsDirectory pack 
+}
+
+fn Errno.NotDirectory() -> [Errno::NotDirectory] {
+    #Errno::NotDirectory pack 
+}
+
+fn Errno.TooManyOpenFiles() -> [Errno::TooManyOpenFiles] {
+    #Errno::TooManyOpenFiles pack 
+}
+
+fn Errno.SystemFileLimit() -> [Errno::SystemFileLimit] {
+    #Errno::SystemFileLimit pack 
+}
+
+fn Errno.NoSpaceLeft() -> [Errno::NoSpaceLeft] {
+    #Errno::NoSpaceLeft pack 
+}
+
+fn Errno.ReadOnlyFilesystem() -> [Errno::ReadOnlyFilesystem] {
+    #Errno::ReadOnlyFilesystem pack 
+}
+
+fn Errno.NameTooLong() -> [Errno::NameTooLong] {
+    #Errno::NameTooLong pack 
+}
+
+fn Errno.SymlinkLoop() -> [Errno::SymlinkLoop] {
+    #Errno::SymlinkLoop pack 
+}
+
+fn Errno.OutOfMemory() -> [Errno::OutOfMemory] {
+    #Errno::OutOfMemory pack 
+}
+
+fn Errno.Interrupted() -> [Errno::Interrupted] {
+    #Errno::Interrupted pack 
+}
+
+fn Errno.InvalidArgument() -> [Errno::InvalidArgument] {
+    #Errno::InvalidArgument pack 
+}
+
+fn Errno.IoError() -> [Errno::IoError] {
+    #Errno::IoError pack 
+}
+
+fn Errno.Unknown(c.int) -> [Errno::Unknown] {
+    #Errno::Unknown pack 
+}
+
+fn Errno.from_code(c.int) -> [Errno] {
+
+    c.int.to_u64 as [code]
+
+    code errno.noent c.int.to_u64 == if {
+        Errno.NoEntry
+    } else code errno.acces c.int.to_u64 == if {
+        Errno.PermissionDenied
+    } else code errno.perm c.int.to_u64 == if {
+        Errno.OperationNotPermitted
+    } else code errno.exist c.int.to_u64 == if {
+        Errno.AlreadyExists
+    } else code errno.isdir c.int.to_u64 == if {
+        Errno.IsDirectory
+    } else code errno.notdir c.int.to_u64 == if {
+        Errno.NotDirectory
+    } else code errno.mfile c.int.to_u64 == if {
+        Errno.TooManyOpenFiles
+    } else code errno.nfile c.int.to_u64 == if {
+        Errno.SystemFileLimit
+    } else code errno.nospc c.int.to_u64 == if {
+        Errno.NoSpaceLeft
+    } else code errno.rofs c.int.to_u64 == if {
+        Errno.ReadOnlyFilesystem
+    } else code errno.nametoolong c.int.to_u64 == if {
+        Errno.NameTooLong
+    } else code errno.loop c.int.to_u64 == if {
+        Errno.SymlinkLoop
+    } else code errno.nomem c.int.to_u64 == if {
+        Errno.OutOfMemory
+    } else code errno.intr c.int.to_u64 == if {
+        Errno.Interrupted
+    } else code errno.inval c.int.to_u64 == if {
+        Errno.InvalidArgument
+    } else code errno.io c.int.to_u64 == if {
+        Errno.IoError
+    } else {
+        code #c.int cast Errno.Unknown
+    }
+
+}
+
+fn Errno.get() -> [Option<Errno>] {
+    c.errno
+    dup #u64 cast 0 == if {
+        drop #Option::None pack
+    } else {
+        Errno.from_code #Option::Some pack
+    }
+}
+
+impl Print<Errno> {
+
+    fn print(Errno) match {
+        Errno::NoEntry { "Errno::NoEntry" print }
+        Errno::PermissionDenied { "Errno::PermissionDenied" print }
+        Errno::OperationNotPermitted { "Errno::OperationNotPermitted" print }
+        Errno::AlreadyExists { "Errno::AlreadyExists" print }
+        Errno::IsDirectory { "Errno::IsDirectory" print }
+        Errno::NotDirectory { "Errno::NotDirectory" print }
+        Errno::TooManyOpenFiles { "Errno::TooManyOpenFiles" print }
+        Errno::SystemFileLimit { "Errno::SystemFileLimit" print }
+        Errno::NoSpaceLeft { "Errno::NoSpaceLeft" print }
+        Errno::ReadOnlyFilesystem { "Errno::ReadOnlyFilesystem" print }
+        Errno::NameTooLong { "Errno::NameTooLong" print }
+        Errno::SymlinkLoop { "Errno::SymlinkLoop" print }
+        Errno::OutOfMemory { "Errno::OutOfMemory" print }
+        Errno::Interrupted { "Errno::Interrupted" print }
+        Errno::InvalidArgument { "Errno::InvalidArgument" print }
+        Errno::IoError { "Errno::IoError" print }
+        Errno::Unknown { "Errno::Unknown(" print #u64 cast print ")" print  }
+    }
+
+}

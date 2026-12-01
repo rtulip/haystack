@@ -218,13 +218,11 @@ where
         let FunctionType { input, output } = self.get_stack_effect(tid);
 
         let out_ty = match output {
-            StackState::Reachable(output) => {
-                match output.len() {
-                    0 => String::from("void"),
-                    1 => Self::format_c_compat_type(&self, output[0]),
-                    _ => unreachable!("Extern fns can't return more than 1 value")
-                }                
-            }
+            StackState::Reachable(output) => match output.len() {
+                0 => String::from("void"),
+                1 => Self::format_c_compat_type(&self, output[0]),
+                _ => unreachable!("Extern fns can't return more than 1 value"),
+            },
             StackState::Unreachable => String::from("void"),
         };
 
@@ -236,10 +234,23 @@ where
         Ok(())
     }
 
-    fn declare_externs(&mut self, extern_fns: &'a [(Var, &'src str, TypeId)]) -> std::fmt::Result {
+    fn declare_extern_const(&mut self, var: Var, name: &str, tid: TypeId) -> std::fmt::Result {
+        writeln!(self.w, "const {} {} = {name};", Self::format_c_compat_type(&self, tid), Self::format_var(var),)?;
+        Ok(())
+    }
+
+    fn declare_externs(
+        &mut self,
+        extern_fns: &'a [(Var, &'src str, TypeId)],
+        extern_consts: &'a [(Var, &'src str, TypeId)],
+    ) -> std::fmt::Result {
         for (_, name, tid) in extern_fns {
             self.declare_extern_fn(name, *tid)?;
         }
+        for (var, name, tid) in extern_consts {
+            self.declare_extern_const(*var, name, *tid)?;
+        }
+
         Ok(())
     }
 
@@ -1702,7 +1713,7 @@ where
         writeln!(&mut gen.w, "#include <stdint.h>")?;
         writeln!(&mut gen.w, "#include <stdbool.h>")?;
         gen.generate_extern_includes(&externs.includes)?;
-        gen.declare_externs(&externs.fns)?;
+        gen.declare_externs(&externs.fns, &externs.consts)?;
         gen.forward_declare_types()?;
         writeln!(&mut gen.w);
         gen.declare_types()?;

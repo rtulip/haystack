@@ -3,6 +3,16 @@ struct Str {
     u64: len
 }
 
+enum Option<T> {
+    T: Some
+    None
+}
+
+enum Result<T E> {
+    T: Ok
+    E: Err
+}
+
 fn drop<T>(T: _) { }
 fn dup<T>(T: t) -> [T T] { t t }
 fn typeof<T>(T: _) -> [Type<T>] #T

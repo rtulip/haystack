@@ -1,8 +1,3 @@
-enum Result<T E> {
-    T: Ok
-    E: Err
-}
-
 fn Ok<T E>(T) -> [Result<T E>::Ok] { #Result::Ok pack }
 fn Err<T E>(E) -> [Result<T E>::Err] { #Result::Err pack }
 

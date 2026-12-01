@@ -1,3 +1,0 @@
-fn exit(u64) -> ! {
-    #c.int cast c.exit
-}

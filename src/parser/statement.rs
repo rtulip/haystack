@@ -60,6 +60,12 @@ pub struct ExternType<'src> {
     pub alias: Option<Token<'src>>,
 }
 
+pub struct ExternConst<'src> {
+    pub ty: ParseType<'src>,
+    pub name: Token<'src>,
+    pub alias: Option<Token<'src>>,
+}
+
 pub enum Statememt<'src> {
     FunctionDefinition(FunctionDefinition<'src>),
     StructDefinition(StructDefinition<'src>),
@@ -69,4 +75,5 @@ pub enum Statememt<'src> {
     ExternFunctionDeclaratoin(FunctionDeclaration<'src>),
     ExternInclude(ExternInclude<'src>),
     ExternType(ExternType<'src>),
+    ExternConst(ExternConst<'src>),
 }

@@ -1,0 +1,8 @@
+include "std/file.hay"
+
+fn main() {    
+    "tests/functional/cat.hay" File.read_to_string match {
+        Result::Ok  println
+        Result::Err println
+    }
+}

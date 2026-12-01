@@ -219,8 +219,11 @@ where
 
         let out_ty = match output {
             StackState::Reachable(output) => {
-                assert!(output.len() == 1);
-                Self::format_c_compat_type(&self, output[0])
+                match output.len() {
+                    0 => String::from("void"),
+                    1 => Self::format_c_compat_type(&self, output[0]),
+                    _ => unreachable!("Extern fns can't return more than 1 value")
+                }                
             }
             StackState::Unreachable => String::from("void"),
         };

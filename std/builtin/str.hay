@@ -2,6 +2,10 @@
 
 fn Str.cstr(Str) -> [&char] ->data
 
+fn Str.from_cstr(&char) -> [Str] {
+    dup c.strlen #u64 cast #Str pack
+}
+
 impl Print<Str> {
     fn print(Str: s) { 
         "%.*s"c (s->len s->data) printf drop

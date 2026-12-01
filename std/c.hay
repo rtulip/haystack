@@ -1,10 +1,17 @@
 extern include "<stdio.h>"
 extern include "<stdlib.h>"
+extern include "<string.h>"
+extern include "src/codegen/errno.h"
 
 extern type int as c.int
 extern type void as c.void
 extern type long as c.long
+extern type size_t as usize
 
 extern fn exit as c.exit(c.int) -> !
 extern fn printf(&char ...) -> [c.int]
 extern fn realloc(&mut.c.void u64) -> [&mut.c.void]
+extern fn strlen as c.strlen(&char) -> [usize]
+
+extern fn haystack_errno as c.errno() -> [c.int]
+extern fn haystack_set_errno as c.set_errno(c.int)

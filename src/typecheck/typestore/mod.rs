@@ -341,7 +341,7 @@ where
     }
 
     pub fn fmt_constraint(&self, constraint: &Constraint<M>) -> String {
-        match &constraint.constraint {
+        let s = match &constraint.constraint {
             ConstraintType::Equal(left, right) => {
                 format!("{} == {}", self.fmt(*left), self.fmt(*right))
             }
@@ -389,7 +389,9 @@ where
                     )
                 }
             },
-        }
+        };
+
+        format!("{:?}: {s}", constraint.meta)
     }
 
     pub fn get_variance(&self, tid: TypeId, tyvar: TypeVar) -> Option<Variance> {
@@ -3664,6 +3666,10 @@ where
             let changed = self.revision != revision || deferred.len() != previous_len;
 
             if !changed && !deferred.is_empty() {
+                eprintln!("Unable to solve constraints: ");
+                for c in deferred {
+                    eprintln!("    {}", self.fmt_constraint(c));
+                }
                 todo!()
             }
 

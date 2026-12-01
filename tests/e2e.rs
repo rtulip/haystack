@@ -108,6 +108,11 @@ mod compilation_test {
         fn loop_header_return() {
             run_test("tests/functional/loop_header_return.hay");
         }
+
+        #[test]
+        fn cat() {
+            run_test("tests/functional/cat.hay");
+        }
     }
 
     mod typecheck {

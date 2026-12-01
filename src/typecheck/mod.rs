@@ -16,9 +16,9 @@ use crate::{
         expr::{ParseExpr, ParseExprKind},
         signature::Signature,
         statement::{
-            EnumDefinition, ExternInclude, ExternType, FunctionDeclaration, FunctionDefinition,
-            InterfaceDefinition, InterfaceFunctionDefinition, InterfaceImpl as ParseInterfaceImpl,
-            Statememt, StructDefinition,
+            EnumDefinition, ExternConst, ExternInclude, ExternType, FunctionDeclaration,
+            FunctionDefinition, InterfaceDefinition, InterfaceFunctionDefinition,
+            InterfaceImpl as ParseInterfaceImpl, Statememt, StructDefinition,
         },
         typ::{ParamatarizedIdent, ParseType, ParseTypePath},
     },
@@ -363,6 +363,7 @@ pub struct ProgramExternInfo<'src> {
     pub fns: Vec<(Var, &'src str, TypeId)>,
     pub includes: Vec<ExternInclude<'src>>,
     pub types: HashMap<ExternTypeId, &'src str>,
+    pub consts: Vec<(Var, &'src str, TypeId)>,
 }
 
 impl<'src> TypeCheck<'src> {
@@ -2133,6 +2134,25 @@ impl<'src> TypeCheck<'src> {
         Ok((etid, name))
     }
 
+    fn bind_extern_const(
+        &mut self,
+        constant: &ExternConst<'src>,
+    ) -> Result<(Var, &'src str, TypeId), HayError> {
+        let tid = self.get_tid(&constant.ty)?;
+        let var = self.insert_var(&constant.name, Scoping::Global)?;
+
+        if let Some(_) = self.env.bind(var, tid) {
+            todo!()
+        }
+
+        let name = match &constant.alias {
+            Some(alias) => alias.lexeme,
+            None => constant.name.lexeme,
+        };
+
+        Ok((var, name, tid))
+    }
+
     fn create_bindings(
         &mut self,
         statements: &[Statememt<'src>],
@@ -2141,6 +2161,7 @@ impl<'src> TypeCheck<'src> {
             fns: vec![],
             includes: vec![],
             types: HashMap::new(),
+            consts: vec![],
         };
         for statement in statements {
             match statement {
@@ -2158,6 +2179,9 @@ impl<'src> TypeCheck<'src> {
                 Statememt::ExternType(ty) => {
                     let (etid, name) = self.bind_extern_type(ty)?;
                     assert!(info.types.insert(etid, name).is_none());
+                }
+                Statememt::ExternConst(c) => {
+                    info.consts.push(self.bind_extern_const(c)?);
                 }
             }
         }
@@ -2197,6 +2221,7 @@ impl<'src> TypeCheck<'src> {
                 Statememt::ExternFunctionDeclaratoin(_) => (),
                 Statememt::ExternInclude(_) => (),
                 Statememt::ExternType(_) => (),
+                Statememt::ExternConst(_) => (),
             }
         }
 

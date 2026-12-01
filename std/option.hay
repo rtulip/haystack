@@ -1,8 +1,3 @@
-enum Option<T> {
-    T: Some
-    None
-}
-
 impl<T> Print<Option<T>> 
 requires [Print<T>] 
 {

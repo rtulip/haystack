@@ -21,8 +21,9 @@ use crate::{
         expr::{ParseExpr, ParseExprKind, ParseMatchExpr, ParsePlace},
         signature::Signature,
         statement::{
-            EnumDefinition, ExternInclude, ExternType, FunctionDefinition, InterfaceDefinition,
-            InterfaceFunctionDefinition, InterfaceImpl, Statememt, StructDefinition,
+            EnumDefinition, ExternConst, ExternInclude, ExternType, FunctionDefinition,
+            InterfaceDefinition, InterfaceFunctionDefinition, InterfaceImpl, Statememt,
+            StructDefinition,
         },
         typ::{ParamatarizedIdent, ParseType, ParseTypePath},
     },
@@ -1132,6 +1133,24 @@ impl<'src> Parser<'src> {
         Ok(Statememt::ExternType(ExternType { name, alias }))
     }
 
+    fn parse_extern_const(&mut self) -> Result<Statememt<'src>, HayError> {
+        self.expect(TokenKind::Keyword(Keyword::Const))?;
+
+        self.strip_whitespace();
+
+        let Some(ty) = self.parse_type()? else {
+            todo!()
+        };
+
+        self.strip_whitespace();
+        self.expect(TokenKind::Marker(Marker::Colon))?;
+        self.strip_whitespace();
+        let alias = self.parse_alias()?;
+        self.strip_whitespace();
+        let name = self.expect(TokenKind::ident())?;
+        Ok(Statememt::ExternConst(ExternConst { ty, name, alias }))
+    }
+
     fn parse_extern_statement(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
         self.strip_whitespace();
 
@@ -1140,6 +1159,7 @@ impl<'src> Parser<'src> {
             TokenKind::Keyword(Keyword::Function) => self.parse_extern_function(),
             TokenKind::Keyword(Keyword::Include) => self.parse_extern_include(),
             TokenKind::Keyword(Keyword::Type) => self.parse_extern_type(),
+            TokenKind::Keyword(Keyword::Const) => self.parse_extern_const(),
             kind => {
                 return Err(HayError::new(
                     format!("Unexpected token: {kind}"),

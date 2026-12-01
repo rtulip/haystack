@@ -209,6 +209,7 @@ pub enum Keyword {
     Extern,
     Call,
     Type,
+    Const,
 }
 
 impl std::fmt::Display for Keyword {
@@ -235,6 +236,7 @@ impl std::fmt::Display for Keyword {
             Keyword::Extern => write!(f, "extern")?,
             Keyword::Call => write!(f, "call")?,
             Keyword::Type => write!(f, "type")?,
+            Keyword::Const => write!(f, "const")?,
         }
         write!(f, "`")
     }
@@ -255,6 +257,7 @@ impl Keyword {
         map.insert("sizeof", TokenKind::Keyword(Keyword::SizeOf));
         map.insert("impl", TokenKind::Keyword(Keyword::Impl));
         map.insert("mut", TokenKind::Keyword(Keyword::Mut));
+        map.insert("const", TokenKind::Keyword(Keyword::Const));
         map.insert("interface", TokenKind::Keyword(Keyword::Interface));
         map.insert("requires", TokenKind::Keyword(Keyword::Requires));
         map.insert("match", TokenKind::Keyword(Keyword::Match));

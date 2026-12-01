@@ -1,0 +1,21 @@
+extern include "<errno.h>"
+
+extern const c.int: ENOENT as errno.noent
+extern const c.int: EACCES as errno.acces
+extern const c.int: EPERM as errno.perm
+extern const c.int: EEXIST as errno.exist
+extern const c.int: EISDIR as errno.isdir
+extern const c.int: ENOTDIR as errno.notdir
+extern const c.int: EMFILE as errno.mfile
+extern const c.int: ENFILE as errno.nfile
+extern const c.int: ENOSPC as errno.nospc
+extern const c.int: EROFS as errno.rofs
+extern const c.int: ENAMETOOLONG as errno.nametoolong
+extern const c.int: ELOOP as errno.loop
+extern const c.int: ENOMEM as errno.nomem
+extern const c.int: EINTR as errno.intr
+extern const c.int: EINVAL as errno.inval
+extern const c.int: EIO as errno.io
+
+extern fn haystack_errno as c.errno() -> [c.int]
+extern fn haystack_set_errno as c.set_errno(c.int)

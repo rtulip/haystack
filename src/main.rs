@@ -70,7 +70,7 @@ fn main() -> Result<(), HayError> {
             "-g",
             "-o",
             c_exe_path.to_str().unwrap(),
-            &format!("-I{}", std::env::current_dir().unwrap().to_str().unwrap())
+            &format!("-I{}", std::env::current_dir().unwrap().to_str().unwrap()),
         ])
         .output()
         .unwrap();

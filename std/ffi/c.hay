@@ -13,5 +13,4 @@ extern fn printf(&char ...) -> [c.int]
 extern fn realloc(&mut.c.void u64) -> [&mut.c.void]
 extern fn strlen as c.strlen(&char) -> [usize]
 
-extern fn haystack_errno as c.errno() -> [c.int]
-extern fn haystack_set_errno as c.set_errno(c.int)
+fn c.int.to_u64(c.int) -> [u64] { #u64 cast }

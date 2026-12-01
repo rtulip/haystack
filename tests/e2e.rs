@@ -169,6 +169,16 @@ mod compilation_test {
         }
 
         #[test]
+        fn bad_paramatarized_type_base() {
+            run_test("tests/typecheck/bad_paramatarized_type_base.hay");
+        }
+
+        #[test]
+        fn bad_paramatarized_type_inner() {
+            run_test("tests/typecheck/bad_paramatarized_type_inner.hay");
+        }
+
+        #[test]
         fn bad_enum_variant() {
             run_test("tests/typecheck/bad_enum_variant.hay");
         }

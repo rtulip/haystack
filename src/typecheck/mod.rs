@@ -453,7 +453,7 @@ impl<'src> TypeCheck<'src> {
         let tid = self
             .typestore
             .metatype(&self.env, inner_tid, None, &ident.base)
-            .map_err(|_| todo!())?;
+            .expect("Inner tid should be valid");
 
         return Ok(tid);
     }

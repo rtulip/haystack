@@ -1,0 +1,1 @@
+Error: [tests/typecheck/bad_paramatarized_type_base.hay:1:8] Error: Unknown type `Foo`

@@ -5,7 +5,7 @@ struct File {
 
 fn File.open(Str: s File.Mode: mode) -> [Result<File File.Error>] {
     s->data mode File.Mode.cstr c.fopen as [fp]
-    fp __null == if {
+    fp __null #&mut.c.file hint == if {
         s #File.Error::DoesNotExist pack #File.Error hint Err
     } else {
         fp #File pack Ok
@@ -35,9 +35,9 @@ fn File.read_to_string(Str) -> [Result<String File.Error>] {
             (#char sizeof #usize cast)
             (len #usize cast)          
             file->fp 
-            c.fread as [newlen]
+            c.fread #u64 cast as [newlen]
 
-            slice len #Vec pack #String pack Ok
+            slice newlen #Vec pack #String pack Ok
 
             file File.close
         }

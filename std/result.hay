@@ -5,3 +5,12 @@ enum Result<T E> {
 
 fn Ok<T E>(T) -> [Result<T E>::Ok] { #Result::Ok pack }
 fn Err<T E>(E) -> [Result<T E>::Err] { #Result::Err pack }
+
+impl<T E> Print<Result<T E>>
+requires [Print<T> Print<E>]
+{
+    fn print(Result<T E>) match {
+        Result::Ok { "Ok("  print print ")" print }
+        Result::Err { "Err(" print print ")" print }
+    }
+}

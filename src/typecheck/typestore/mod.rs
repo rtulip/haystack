@@ -47,6 +47,7 @@ pub trait MemberLookup {
 
 pub enum ImplResolution {
     Match(QualifiedInterfaceImpl),
+    Assumed,
     Unmatched,
     Defer,
 }
@@ -875,6 +876,7 @@ where
         let args = self.freshen_many_tids(&i.args, &mut fresh, meta);
 
         let associated_types = self.freshen_many_tids(&i.associated_types, &mut fresh, meta);
+
 
         QualifiedInterfaceImpl {
             cid: i.cid,
@@ -2520,9 +2522,11 @@ where
                 {
                     assert!(
                         p.idx < associated_types.len(),
-                        "{} should be less than {}",
+                        "{} should be less than {}: {}. {}",
                         p.idx,
-                        associated_types.len()
+                        associated_types.len(),
+                        self.fmt_many(&associated_types),
+                        self.fmt(tid),
                     );
                     self.normalize_ty(env, associated_types[p.idx], meta)
                 } else {
@@ -3052,7 +3056,7 @@ where
 
                     for p in &i.predicates {
                         match self.get_matching_impl(env, p.cid, &p.args, meta)? {
-                            ImplResolution::Match(_) => (),
+                            ImplResolution::Match(_) | ImplResolution::Assumed => (),
                             ImplResolution::Defer => candidate_defer = true,
                             ImplResolution::Unmatched => continue 'candidate,
                         }
@@ -3105,7 +3109,7 @@ where
                 origin: origin.clone(),
                 meta: meta.clone(),
             })? {
-            ImplResolution::Match(_) => Ok(InferenceStatus::Solved),
+            ImplResolution::Match(_) | ImplResolution::Assumed => Ok(InferenceStatus::Solved),
             ImplResolution::Defer => Ok(InferenceStatus::Defer),
             ImplResolution::Unmatched => {
                 let (_, args) = self.substitute_stack(&predicate.args);
@@ -4001,7 +4005,7 @@ where
             Type::Tuple(tids) => tids.iter().any(|tid| self.is_free(tid)),
             Type::Variant(v) => v.args.iter().any(|tid| self.is_free(tid)),
             Type::Type(tid) => self.is_free(tid),
-            Type::Projection(p) => p.args.iter().any(|tid| self.is_free(tid)),
+            Type::Projection(p) => true,
         }
     }
 
@@ -4076,7 +4080,7 @@ where
                 let tid = self.lower(tid);
                 self.intern(Type::Type(tid))
             }
-            Type::Projection(p) => {
+            Type::Projection(p) => {        
                 let args = p.args.into_iter().map(|tid| self.lower(tid)).collect();
                 self.intern(Type::Projection(Projection {
                     cid: p.cid,

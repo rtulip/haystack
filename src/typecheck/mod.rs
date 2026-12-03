@@ -187,6 +187,16 @@ struct InterfaceInfo<'src> {
     associated_types: Vec<&'src str>,
 }
 
+impl<'src> InterfaceInfo<'src> {
+    fn get_projection_info(&self, ty: &'src str) -> Option<(TypeClassId, usize)> {
+        self.associated_types
+            .iter()
+            .enumerate()
+            .find(|(idx, ty_name)| ty == **ty_name)
+            .map(|(idx, _)| (self.cid, idx))
+    }
+}
+
 struct ScopeLayer<'src> {
     types: HashMap<String, (TypeId, Option<Token<'src>>)>,
     vars: HashMap<&'src str, (Var, Token<'src>)>,
@@ -542,8 +552,40 @@ impl<'src> TypeCheck<'src> {
         }
     }
 
+    fn get_projection_tid(&mut self, path: &ParseTypePath<'src>) -> Result<TypeId, HayError> {
+        if (path.path.len() != 2) {
+            todo!()
+        }
+
+        let interface = &path.path[0];
+        let associated_type = &path.path[1];
+
+        if !associated_type.params.is_empty() {
+            todo!()
+        }
+        let Some((cid, idx)) = self.scope.get_cid(&interface.base.lexeme).unwrap().get_projection_info(associated_type.base.lexeme) else {
+            todo!();
+        };
+        
+        let mut params = vec![];
+        for param in &interface.params {
+            params.push(self.get_tid(param)?);
+        }
+
+        let ty = Type::Projection(Projection {
+            cid,
+            args: params,
+            idx,
+        });
+        Ok(self.typestore.intern(ty))
+    }
+
     fn get_type_path_tid(&mut self, path: &ParseTypePath<'src>) -> Result<TypeId, HayError> {
         assert!(path.path.len() >= 2);
+
+        if self.scope.get_cid(&path.path[0].base.lexeme).is_some() {
+            return self.get_projection_tid(&path);
+        }
 
         let mut tid = self.get_paramatarized_ident_tid(&path.path[0])?;
 
@@ -1278,14 +1320,11 @@ impl<'src> TypeCheck<'src> {
 
     fn create_scheme(
         &mut self,
-        params: &[ParseType<'src>],
+        params: &[TypeVar],
         inputs: &[Argument<'src>],
         outputs: &Option<Vec<ParseType<'src>>>,
         predicates: &[TypePredicate],
-        token: &Token<'src>,
     ) -> Result<Scheme, HayError> {
-        let mut tyvar_params = self.add_params_to_scope(params, token)?;
-
         let mut input = vec![];
         for arg in inputs {
             let tid = self.get_tid(&arg.typ)?;
@@ -1309,19 +1348,22 @@ impl<'src> TypeCheck<'src> {
             output: output,
         });
 
-        Ok(Scheme::new(tyvar_params, tid, predicates))
+        Ok(Scheme::new(params, tid, predicates))
     }
 
     fn bind_function_def(&mut self, func: &FunctionDefinition<'src>) -> Result<(), HayError> {
         // insert this function into the global scope
         let var = self.insert_var(&func.name, Scoping::Global)?;
         self.scope.new_scope();
+        let params = self.add_params_to_scope(&func.params, &func.name,)?;
+
+
+        let predicates = self.create_predicates(&func.predicates)?;
         let scheme = self.create_scheme(
-            &func.params,
+            &params,
             &func.signature.input,
             &func.signature.output,
-            &[],
-            &func.name,
+            &predicates,
         )?;
         self.scope.end_scope();
         if let Some(_) = self.env.bind_scheme(var, scheme) {
@@ -1340,13 +1382,14 @@ impl<'src> TypeCheck<'src> {
         // insert this function into the global scope
         let var = self.insert_var(&func.name, Scoping::Global)?;
 
+        let params = self.add_params_to_scope(&func.params, &func.name)?;
+
         self.scope.new_scope();
         let mut scheme = self.create_scheme(
-            &func.params,
+            &params,
             &func.signature.input,
             &func.signature.output,
             &[predicate.clone()],
-            &func.name,
         )?;
 
         parent_vars.extend(scheme.vars);
@@ -2305,6 +2348,7 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         substitutions: &HashMap<TypeVar, TypeId>,
     ) -> HashSet<TypeId> {
         let tid = self.typestore.replace(tid, substitutions);
+        let tid = self.typestore.normalize_ty(&self.env, tid, &Token::default()).unwrap().1;
         if self.types.contains(&tid) {
             return HashSet::new();
         }
@@ -2392,13 +2436,14 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         concrete
     }
 
-    fn request_type(&mut self, tid: TypeId, substitutions: &HashMap<TypeVar, TypeId>) -> TypeId {
-        let tid = self.typestore.replace(tid, substitutions);
+    fn request_type(&mut self, original: TypeId, substitutions: &HashMap<TypeVar, TypeId>) -> TypeId {
+        let replaced = self.typestore.replace(original, substitutions);
+        let normalized = self.typestore.normalize_ty(&self.env, replaced, &Token::default()).unwrap().1;
 
-        let new_types = self.request_type_inner(tid, substitutions);
+        let new_types = self.request_type_inner(normalized, substitutions);
         self.types.extend(new_types);
 
-        tid
+        normalized
     }
 
     fn request_function(&mut self, instance: FunctionInstance) -> Var {

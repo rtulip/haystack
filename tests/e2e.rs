@@ -113,6 +113,11 @@ mod compilation_test {
         fn cat() {
             run_test("tests/functional/cat.hay");
         }
+
+        #[test]
+        fn iterator() {
+            run_test("tests/functional/iterator.hay");
+        }
     }
 
     mod typecheck {

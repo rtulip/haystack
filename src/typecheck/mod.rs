@@ -2357,12 +2357,6 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         tid: TypeId,
         substitutions: &HashMap<TypeVar, TypeId>,
     ) -> HashSet<TypeId> {
-        let tid = self.typestore.replace(tid, substitutions);
-        let tid = self
-            .typestore
-            .normalize_ty(&self.env, tid, &Token::default())
-            .unwrap()
-            .1;
         if self.types.contains(&tid) {
             return HashSet::new();
         }
@@ -2454,14 +2448,13 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         &mut self,
         original: TypeId,
         substitutions: &HashMap<TypeVar, TypeId>,
-    ) -> TypeId {
+    ) -> TypeId {        
         let replaced = self.typestore.replace(original, substitutions);
         let normalized = self
             .typestore
             .normalize_ty(&self.env, replaced, &Token::default())
             .unwrap()
             .1;
-
         let new_types = self.request_type_inner(normalized, substitutions);
         self.types.extend(new_types);
 

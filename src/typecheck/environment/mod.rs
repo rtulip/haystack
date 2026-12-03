@@ -282,7 +282,7 @@ impl Environment {
                     typestore.intern(Type::RigidTypeVar(tyvar))
                 })
                 .collect();
-
+            
             let p_impl = InterfaceImpl {
                 cid: p.cid,
                 vars: vec![],

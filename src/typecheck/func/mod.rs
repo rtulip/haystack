@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fmt::Debug, todo, vec};
+use std::{collections::HashMap, fmt::Debug, todo, unreachable, vec};
 
 use crate::typecheck::{
     environment::{Coherence, Environment, InterfaceImpl, TypePredicate},
@@ -84,17 +84,17 @@ where
             (m, tid)
         });
 
-        let ty = FunctionType {
-            input: self.ty.input,
-            output: match &self.ty.output {
-                StackState::Reachable(output) => StackState::Reachable(
-                    output
-                        .iter()
-                        .map(|tid| typestore.normalize_ty(&env, *tid, &expr.meta.0).unwrap().1)
-                        .collect(),
-                ),
-                StackState::Unreachable => StackState::Unreachable,
-            },
+        let tid = typestore.intern(Type::Function(self.ty));
+        let tid = typestore
+            .normalize_ty(&env, tid, &expr.meta.0)
+            .unwrap()
+            .1;
+
+        let tid = typestore.replace(tid, &associated_type_origins);
+        let tid = typestore.lower(tid);
+
+        let Type::Function(ty) = typestore.get(tid).unwrap().clone() else {
+            unreachable!()
         };
 
         Ok(Function {

@@ -1,9 +1,14 @@
 use std::{collections::HashMap, fmt::Debug, todo, vec};
 
 use crate::typecheck::{
-    environment::{Coherence, Environment, InterfaceImpl, TypePredicate}, expr::Expr, typ::{
-        typ::{FunctionType, Projection, StackState, Type}, type_id::TypeId, type_var::TypeVar,
-    }, typestore::{MemberLookup, TypeStore, inference::InferenceError},
+    environment::{Coherence, Environment, InterfaceImpl, TypePredicate},
+    expr::Expr,
+    typ::{
+        typ::{FunctionType, Projection, StackState, Type},
+        type_id::TypeId,
+        type_var::TypeVar,
+    },
+    typestore::{inference::InferenceError, MemberLookup, TypeStore},
 };
 
 use super::constraint::ConstraintOrigin;
@@ -55,52 +60,7 @@ where
         Lookup: MemberLookup,
     {
         typestore.solidify_vars(&self.params)?;
-
-        let mut env = env.clone();
-
-        let mut associated_type_origins = HashMap::new();
-
-        for p in &self.predicates {
-            let (unbound, p) = typestore.substitute_predicate(p);
-            if !unbound.is_empty() {
-                todo!(
-                    "{:?}: I'd expect that predicates are concrete for typechecking functions",
-                    self.expr.meta
-                );
-            }
-
-            
-
-            let associated_types =
-                (0..env.typeclasses[p.cid.0].associated_types_count)
-                    .map(|idx| {
-                        let tyvar = typestore.fresh_type_var();
-
-                        let projection = typestore.intern(
-                            Type::Projection(Projection {
-                                cid: p.cid,
-                                args: p.args.clone(),
-                                idx,
-                            })
-                        );
-
-                        associated_type_origins.insert(tyvar, projection);
-
-                        typestore.intern(Type::RigidTypeVar(tyvar))
-                    })
-                    .collect();
-
-            let p_impl = InterfaceImpl {
-                cid: p.cid,
-                vars: vec![],
-                args: p.args,
-                associated_types,
-                predicates: vec![],
-                coherence: Coherence::Overlapping,
-            };
-
-            env.add_impl(typestore, p.cid, p_impl, &self.expr.meta)?;
-        }
+        let (mut env, associated_type_origins) = env.assume_predicates(typestore, &self.predicates, &self.expr.meta)?;
 
         let (expr, unbound) =
             typestore.type_check(self.expr, &self.ty.input, &self.ty.output, &mut env, lookup)?;
@@ -118,10 +78,7 @@ where
 
         let mut expr = expr.map_meta(&mut |(m, tid)| {
             let tid = typestore.normalize_ty(&env, tid, &m).unwrap().1;
-            let tid = typestore.replace(
-                tid,
-                &associated_type_origins,
-            );
+            let tid = typestore.replace(tid, &associated_type_origins);
             let tid = typestore.lower(tid);
 
             (m, tid)

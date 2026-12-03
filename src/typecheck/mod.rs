@@ -563,10 +563,15 @@ impl<'src> TypeCheck<'src> {
         if !associated_type.params.is_empty() {
             todo!()
         }
-        let Some((cid, idx)) = self.scope.get_cid(&interface.base.lexeme).unwrap().get_projection_info(associated_type.base.lexeme) else {
+        let Some((cid, idx)) = self
+            .scope
+            .get_cid(&interface.base.lexeme)
+            .unwrap()
+            .get_projection_info(associated_type.base.lexeme)
+        else {
             todo!();
         };
-        
+
         let mut params = vec![];
         for param in &interface.params {
             params.push(self.get_tid(param)?);
@@ -1355,8 +1360,7 @@ impl<'src> TypeCheck<'src> {
         // insert this function into the global scope
         let var = self.insert_var(&func.name, Scoping::Global)?;
         self.scope.new_scope();
-        let params = self.add_params_to_scope(&func.params, &func.name,)?;
-
+        let params = self.add_params_to_scope(&func.params, &func.name)?;
 
         let predicates = self.create_predicates(&func.predicates)?;
         let scheme = self.create_scheme(
@@ -1903,19 +1907,29 @@ impl<'src> TypeCheck<'src> {
         expected_tid: TypeId,
         tid: TypeId,
         replacements: &HashMap<TypeVar, TypeId>,
+        predicates: &[TypePredicate]
     ) -> Result<(), HayError> {
+
+         let (mut env, _) = self.env
+            .assume_predicates(
+                &mut self.typestore,
+                predicates,
+                token,
+            )
+            .map_err(|e| self.map_inference_err(e))?;
+
         let expected_tid = self.typestore.replace(expected_tid, &replacements);
         let expected_tid = self
             .typestore
-            .normalize_ty(&mut self.env, expected_tid, token)
+            .normalize_ty(&mut env, expected_tid, token)
             .map_err(|_| todo!())?
             .1;
         let tid = self
             .typestore
-            .normalize_ty(&mut self.env, tid, token)
+            .normalize_ty(&mut env, tid, token)
             .map_err(|_| todo!())?
             .1;
-
+        
         if expected_tid != tid {
             return Err(HayError::new(
                 format!(
@@ -1924,11 +1938,6 @@ impl<'src> TypeCheck<'src> {
                 ),
                 token.loc.clone(),
             )
-            // .with_hint(format!(
-            //     "`{}` defined here: {}",
-            //     func.name.lexeme,
-            //     origin.loc.clone()
-            // ))
             .with_hint(format!("Expected: {}", self.format_tid(expected_tid)))
             .with_hint(format!("Found   : {}", self.format_tid(tid))));
             todo!()
@@ -2032,6 +2041,7 @@ impl<'src> TypeCheck<'src> {
                 *expected_tid,
                 tid,
                 &replacements,
+                &parent_predicates
             )?;
 
             let expr =
@@ -2348,7 +2358,11 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         substitutions: &HashMap<TypeVar, TypeId>,
     ) -> HashSet<TypeId> {
         let tid = self.typestore.replace(tid, substitutions);
-        let tid = self.typestore.normalize_ty(&self.env, tid, &Token::default()).unwrap().1;
+        let tid = self
+            .typestore
+            .normalize_ty(&self.env, tid, &Token::default())
+            .unwrap()
+            .1;
         if self.types.contains(&tid) {
             return HashSet::new();
         }
@@ -2436,9 +2450,17 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         concrete
     }
 
-    fn request_type(&mut self, original: TypeId, substitutions: &HashMap<TypeVar, TypeId>) -> TypeId {
+    fn request_type(
+        &mut self,
+        original: TypeId,
+        substitutions: &HashMap<TypeVar, TypeId>,
+    ) -> TypeId {
         let replaced = self.typestore.replace(original, substitutions);
-        let normalized = self.typestore.normalize_ty(&self.env, replaced, &Token::default()).unwrap().1;
+        let normalized = self
+            .typestore
+            .normalize_ty(&self.env, replaced, &Token::default())
+            .unwrap()
+            .1;
 
         let new_types = self.request_type_inner(normalized, substitutions);
         self.types.extend(new_types);

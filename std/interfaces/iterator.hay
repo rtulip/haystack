@@ -39,6 +39,44 @@ requires [Iterator<I>] {
     }
 }
 
+struct ZipIterator<I1 I2> {
+    I1: iter1
+    I2: iter2
+}
+
+impl<I1 I2> Iterator<ZipIterator<I1 I2>>
+requires [Iterator<I1> Iterator<I2>] {
+    (Iterator<I1>::Item Iterator<I2>::Item): Item
+
+    fn Iter.next(&mut.ZipIterator<I1 I2>: self) -> [Option<(Iterator<I1>::Item Iterator<I2>::Item)>] {
+        &mut.self->iter1 Iter.next match {
+            Option::Some { 
+                as [item1]
+                &mut.self->iter2 Iter.next match {
+                    Option::Some {
+                        as [item2]
+                        (item1 item2) Option.Some
+                    } 
+                    Option::None Option.None
+                }
+            }
+            Option::None Option.None
+        }
+    }
+}
+
+fn Iter.map<I U>(I fn(Iterator<I>::Item) -> [U]) -> [MapIterator<I Iterator<I>::Item U>] {
+    #MapIterator pack
+}
+
+fn Iter.enumerate<I>(I) -> [EnumeratedIterator<I>] {
+    0 #EnumeratedIterator pack
+}
+
+fn Iter.zip<I1 I2>(I1 I2) -> [ZipIterator<I1 I2>] requires [Iterator<I1> Iterator<I2>] {
+    #ZipIterator pack
+}
+
 fn Iter.for_each<I>(I: iter fn(Iterator<I>::Item): f)
 requires [Iterator<I>] {
     &mut.iter Iter.next
@@ -48,10 +86,15 @@ requires [Iterator<I>] {
     } drop
 }
 
-fn Iter.map<I U>(I fn(Iterator<I>::Item) -> [U]) -> [MapIterator<I Iterator<I>::Item U>] {
-    #MapIterator pack
-}
+fn Iter.fold<I T>(
+    I: iter
+    T: acc
+    fn(T Iterator<I>::Item) -> [T]: f
+) -> [T] requires [Iterator<I>] {
 
-fn Iter.enumerate<I>(I) -> [EnumeratedIterator<I>] {
-    0 #EnumeratedIterator pack
+    acc &mut.iter Iter.next
+    while dup Option.is_some do {
+        Option.unwrap f
+        &mut.iter Iter.next
+    } drop
 }

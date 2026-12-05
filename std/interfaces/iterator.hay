@@ -3,6 +3,10 @@ interface Iterator<T> {
     fn Iter.next(&mut.T) -> [Option<Item>]
 }
 
+interface FromIterator<I T> {
+    fn Iter.from_iter(I) -> [T]
+}
+
 struct MapIterator<I T U> {
     I: iter
     fn(T) -> [U]: f
@@ -65,7 +69,8 @@ requires [Iterator<I1> Iterator<I2>] {
     }
 }
 
-fn Iter.map<I U>(I fn(Iterator<I>::Item) -> [U]) -> [MapIterator<I Iterator<I>::Item U>] {
+fn Iter.map<I U>(I fn(Iterator<I>::Item) -> [U]) -> [MapIterator<I Iterator<I>::Item U>]
+{
     #MapIterator pack
 }
 
@@ -97,4 +102,9 @@ fn Iter.fold<I T>(
         Option.unwrap f
         &mut.iter Iter.next
     } drop
+}
+
+fn Iter.collect<I T>(I Type<T>) -> [T]
+requires [Iterator<I> FromIterator<I T>] {
+    drop Iter.from_iter
 }

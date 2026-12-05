@@ -53,3 +53,16 @@ fn Slice.zero<T>(Slice<T>: slice) {
         i 1 +
     } drop
 }
+
+impl<T> Iterator<Slice<T>> {
+    T: Item
+    fn Iter.next(&mut.Slice<T>: self) -> [Option<T>] {
+        0 self->cap < if {
+            self->data |> Option.Some
+            self->data 1 + &mut.self->data |<
+            self->cap 1 - &mut.self->cap |<
+        } else {
+            Option.None
+        }
+    }
+}

@@ -1,0 +1,48 @@
+include "std/range.hay"
+
+fn transform_1(u64) -> [bool] { 5 < }
+fn transform_2(bool) -> [Str] if { "True" } else { "False" }
+
+fn debug((Str u64)) {
+    unpack as [value idx]
+    idx   print 
+    ": "  print 
+    value println
+}
+
+fn my_add(u64 u64) -> [u64] +
+
+fn print_pair(((u64 u64) u64)) {
+    unpack print ": " print
+    unpack swap
+    
+    "(" print 
+        print ", " print print 
+    ")" println
+}
+
+fn print_u64(u64) println
+
+fn main() {
+
+    0 10 Range.new
+    Range.into_iter
+    &transform_1 Iter.map
+    &transform_2 Iter.map
+    Iter.enumerate
+    &debug Iter.for_each
+
+    5 15 Range.new Range.into_iter 0 &my_add Iter.fold println
+
+    0 5 Range.new Range.into_iter
+    5 15 Range.new Range.into_iter
+    Iter.zip
+    Iter.enumerate
+    &print_pair Iter.for_each
+
+    0 10 Range.new 
+        Range.into_iter 
+        #Vec<u64> Iter.collect as [v]
+
+    v Vec.into_iter &print_u64 Iter.for_each
+}

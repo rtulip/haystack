@@ -235,7 +235,12 @@ where
     }
 
     fn declare_extern_const(&mut self, var: Var, name: &str, tid: TypeId) -> std::fmt::Result {
-        writeln!(self.w, "const {} {} = {name};", Self::format_c_compat_type(&self, tid), Self::format_var(var),)?;
+        writeln!(
+            self.w,
+            "static const {} {} = {name};",
+            Self::format_c_compat_type(&self, tid),
+            Self::format_var(var),
+        )?;
         Ok(())
     }
 
@@ -1602,7 +1607,9 @@ where
                     .collect()
             }
             Type::Type(tid) => vec![*tid],
-            Type::Projection(projection) => todo!(),
+            Type::Projection(projection) => {
+                todo!()
+            }
         }
     }
 

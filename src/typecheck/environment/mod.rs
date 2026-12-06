@@ -1,13 +1,6 @@
 use std::{collections::HashMap, fmt::Debug, todo};
 
-use crate::{
-    typecheck::expr::Var,
-    typecheck::typestore::{inference::InferenceError, TypeStore},
-    typecheck::{
-        constraint::ConstraintOrigin,
-        typ::{type_id::TypeId, type_var::TypeVar},
-    },
-};
+use crate::typecheck::{constraint::ConstraintOrigin, expr::Var, typ::{typ::{Projection, Type}, type_id::TypeId, type_var::TypeVar}, typestore::{TypeStore, inference::InferenceError}};
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct TypeClassId(pub usize);
@@ -251,5 +244,57 @@ impl Environment {
 
     pub fn get_typeclass(&self, cid: TypeClassId) -> &Interface {
         &self.typeclasses[cid.0]
+    }
+
+    pub fn assume_predicates<M>(
+        &self,
+        typestore: &mut TypeStore<M>,
+        predicates: &[TypePredicate],
+        meta: &M
+    ) -> Result<(Self, HashMap<TypeVar, TypeId>), InferenceError<M>>
+    where
+        M: Debug + Clone + PartialEq + Eq, {
+        let mut env = self.clone();
+
+        let mut associated_type_origins = HashMap::new();
+
+        for p in predicates {
+            let (unbound, p) = typestore.substitute_predicate(p);
+            if !unbound.is_empty() {
+                todo!(
+                    "{:?}: I'd expect that predicates are concrete for typechecking functions",
+                    meta
+                );
+            }
+
+            let associated_types = (0..env.typeclasses[p.cid.0].associated_types_count)
+                .map(|idx| {
+                    let tyvar = typestore.fresh_type_var();
+
+                    let projection = typestore.intern(Type::Projection(Projection {
+                        cid: p.cid,
+                        args: p.args.clone(),
+                        idx,
+                    }));
+
+                    associated_type_origins.insert(tyvar, projection);
+
+                    typestore.intern(Type::RigidTypeVar(tyvar))
+                })
+                .collect();
+            
+            let p_impl = InterfaceImpl {
+                cid: p.cid,
+                vars: vec![],
+                args: p.args,
+                associated_types,
+                predicates: vec![],
+                coherence: Coherence::Unique,
+            };
+
+            env.add_impl(typestore, p.cid, p_impl, meta)?;
+        }
+
+        Ok((env, associated_type_origins))
     }
 }

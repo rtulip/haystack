@@ -63,6 +63,7 @@ fn main() -> Result<(), HayError> {
     let c_exe_path = Path::new("target/").join(filename);
     let c_source_path = c_exe_path.with_extension("c");
 
+    std::fs::create_dir_all("target/").unwrap();
     std::fs::write(&c_source_path, &s).unwrap();
     let output = std::process::Command::new("gcc")
         .args([

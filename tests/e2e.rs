@@ -386,6 +386,52 @@ mod compilation_test {
         }
     }
 
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let dest = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_dir(&entry.path(), &dest);
+            } else {
+                std::fs::copy(entry.path(), dest).unwrap();
+            }
+        }
+    }
+
+    // The compiler writes its C output into `target/`, which must be created
+    // on demand (it is absent when CARGO_TARGET_DIR points elsewhere).
+    #[test]
+    fn missing_target_dir() {
+        let dir = std::env::temp_dir().join(format!(
+            "haystack_missing_target_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        // The compiler resolves `std/` and `src/codegen/errno.h` relative to the
+        // working directory, so copy them in.
+        for sub in ["std", "src"] {
+            copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join(sub), &dir.join(sub));
+        }
+        let source = dir.join("missing_target_dir_hello.hay");
+        std::fs::write(&source, "fn main() {\n    \"Hello World!\" println\n}\n").unwrap();
+
+        // Run from a working directory without a `target/` folder.
+        let output = Command::new(env!("CARGO_BIN_EXE_haystack"))
+            .current_dir(&dir)
+            .arg(&source)
+            .output()
+            .expect("Failed to execute compiler");
+
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(
+            output.status.success(),
+            "Compiler failed to write its output: {stderr}"
+        );
+    }
+
     mod examples {
 
         mod tutorial {

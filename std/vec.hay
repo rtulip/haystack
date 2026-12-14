@@ -28,3 +28,26 @@ fn Vec.get<T>(u64: n &Vec<T>: self) -> [Option<T>] {
         Option.None
     }
 }
+
+impl<I> FromIterator<I Vec<Iterator<I>::Item>>
+requires [Iterator<I>] {
+    fn Iter.from_iter(I: iter) -> [Vec<Iterator<I>::Item>] {
+        Vec.new as [vec]
+        
+        &mut.iter Iter.next
+        while dup Option.is_some do {
+            Option.unwrap &mut.vec Vec.push
+            &mut.iter Iter.next
+        } drop
+
+        vec
+    }
+}
+
+fn Vec.into_iter<T>(Vec<T>: self) -> [Slice<T>] {
+
+    self->slice->data
+    self->len
+    #Slice pack
+
+}

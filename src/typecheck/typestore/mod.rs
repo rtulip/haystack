@@ -47,6 +47,7 @@ pub trait MemberLookup {
 
 pub enum ImplResolution {
     Match(QualifiedInterfaceImpl),
+    Assumed,
     Unmatched,
     Defer,
 }
@@ -2411,14 +2412,15 @@ where
         tid: TypeId,
         meta: &M,
     ) -> Result<(Type, TypeId), InferenceErrorKind> {
-        match self.get(tid).expect("Type Ids should be resolvable") {
-            Type::Builtin(b) => Ok((Type::Builtin(*b), tid)),
-            Type::Extern(e) => Ok((Type::Extern(*e), tid)),
+        
+        let (ty, tid) = match self.get(tid).expect("Type Ids should be resolvable") {
+            Type::Builtin(b) => (Type::Builtin(*b), tid),
+            Type::Extern(e) => (Type::Extern(*e), tid),
             Type::TypeVar(var) => match self.lookup.get(*var).clone() {
-                Some(tid) => self.normalize_ty(env, tid, meta),
-                None => Ok((Type::TypeVar(*var), tid)),
+                Some(tid) => self.normalize_ty(env, tid, meta)?,
+                None => (Type::TypeVar(*var), tid),
             },
-            Type::RigidTypeVar(var) => Ok((Type::RigidTypeVar(*var), tid)),
+            Type::RigidTypeVar(var) => (Type::RigidTypeVar(*var), tid),
             Type::Pointer(ptr) => {
                 let ptr = ptr.clone();
                 let (_, inner_tid) = self.normalize_ty(env, ptr.tid, meta)?;
@@ -2427,7 +2429,7 @@ where
                     mutability: ptr.mutability,
                 });
 
-                Ok((ty.clone(), self.intern(ty)))
+                (ty.clone(), self.intern(ty))
             }
             Type::Function(func) => {
                 let func = func.clone();
@@ -2447,13 +2449,13 @@ where
                 };
 
                 let ty = Type::Function(FunctionType { input, output });
-                Ok((ty.clone(), self.intern(ty)))
+                (ty.clone(), self.intern(ty))
             }
             Type::Type(inner_tid) => {
                 let (_, inner_tid) = self.normalize_ty(env, *inner_tid, meta)?;
                 let ty = Type::Type(inner_tid);
                 let tid = self.intern(ty);
-                Ok((Type::Type(inner_tid), tid))
+                (Type::Type(inner_tid), tid)
             }
             Type::Struct(s) => {
                 let s = s.clone();
@@ -2469,7 +2471,7 @@ where
                 let ty = Type::Struct(s);
                 let tid = self.intern(ty.clone());
 
-                Ok((ty, tid))
+                (ty, tid)
             }
             Type::Enum(e) => {
                 let e = e.clone();
@@ -2483,7 +2485,7 @@ where
                 };
                 let ty = Type::Enum(e);
                 let tid = self.intern(ty.clone());
-                Ok((ty, tid))
+                (ty, tid)
             }
             Type::Variant(v) => {
                 let v = v.clone();
@@ -2500,7 +2502,7 @@ where
                 let ty = Type::Variant(v);
                 let tid = self.intern(ty.clone());
 
-                Ok((ty, tid))
+                (ty, tid)
             }
             Type::Tuple(tids) => {
                 let tids = tids.clone();
@@ -2510,37 +2512,51 @@ where
                     .collect::<Result<_, _>>()?;
                 let ty = Type::Tuple(tids);
                 let tid = self.intern(ty.clone());
-                Ok((ty, tid))
+                (ty, tid)
             }
             Type::Projection(p) => {
                 let p = p.clone();
-                if let ImplResolution::Match(QualifiedInterfaceImpl {
+                let args = p
+                    .args
+                    .iter()
+                    .map(|tid| self.normalize_ty(env, *tid, meta).map(|(_, tid)| tid))
+                    .collect::<Result<Vec<_>, _>>()?;
+
+                match self.get_matching_impl(env, p.cid, &args, meta)? {
+                    ImplResolution::Match(QualifiedInterfaceImpl {
                     associated_types, ..
-                }) = self.get_matching_impl(env, p.cid, &p.args, meta)?
-                {
-                    assert!(
-                        p.idx < associated_types.len(),
-                        "{} should be less than {}",
-                        p.idx,
-                        associated_types.len()
-                    );
-                    self.normalize_ty(env, associated_types[p.idx], meta)
-                } else {
-                    let args = p
-                        .args
-                        .iter()
-                        .map(|tid| self.normalize_ty(env, *tid, meta).map(|(_, tid)| tid))
-                        .collect::<Result<_, _>>()?;
-                    let ty = Type::Projection(Projection {
-                        cid: p.cid,
-                        args,
-                        idx: p.idx,
-                    });
-                    let tid = self.intern(ty.clone());
-                    Ok((ty, tid))
+                }) => {
+                        assert!(
+                            p.idx < associated_types.len(),
+                            "{} should be less than {}: {}. {}",
+                            p.idx,
+                            associated_types.len(),
+                            self.fmt_many(&associated_types),
+                            self.fmt(tid),
+                        );
+                        self.normalize_ty(env, associated_types[p.idx], meta)?
+                    },
+                    ImplResolution::Assumed => todo!(),
+                    ImplResolution::Unmatched |
+                    ImplResolution::Defer => {
+                        let args = p
+                            .args
+                            .iter()
+                            .map(|tid| self.normalize_ty(env, *tid, meta).map(|(_, tid)| tid))
+                            .collect::<Result<_, _>>()?;
+                        let ty = Type::Projection(Projection {
+                            cid: p.cid,
+                            args,
+                            idx: p.idx,
+                        });
+                        let tid = self.intern(ty.clone());
+                        (ty, tid)
+                    },
                 }
             }
-        }
+        };
+
+        Ok((ty, tid))
     }
 
     fn unify_typevar(
@@ -3043,7 +3059,14 @@ where
                     let mut candidate_defer = false;
 
                     for (expected, found) in i.args.iter().zip(args.iter()) {
-                        match self.unify_ty_ty(env, *expected, *found, meta) {
+                        let result = self.unify_ty_ty(
+                            env,
+                            *expected,
+                            *found,
+                            meta,
+                        );
+
+                        match result {
                             Ok(InferenceStatus::Defer) => candidate_defer = true,
                             Ok(InferenceStatus::Solved) => (),
                             Err(_) => continue 'candidate,
@@ -3052,7 +3075,7 @@ where
 
                     for p in &i.predicates {
                         match self.get_matching_impl(env, p.cid, &p.args, meta)? {
-                            ImplResolution::Match(_) => (),
+                            ImplResolution::Match(_) | ImplResolution::Assumed => (),
                             ImplResolution::Defer => candidate_defer = true,
                             ImplResolution::Unmatched => continue 'candidate,
                         }
@@ -3105,7 +3128,7 @@ where
                 origin: origin.clone(),
                 meta: meta.clone(),
             })? {
-            ImplResolution::Match(_) => Ok(InferenceStatus::Solved),
+            ImplResolution::Match(_) | ImplResolution::Assumed => Ok(InferenceStatus::Solved),
             ImplResolution::Defer => Ok(InferenceStatus::Defer),
             ImplResolution::Unmatched => {
                 let (_, args) = self.substitute_stack(&predicate.args);
@@ -4001,7 +4024,7 @@ where
             Type::Tuple(tids) => tids.iter().any(|tid| self.is_free(tid)),
             Type::Variant(v) => v.args.iter().any(|tid| self.is_free(tid)),
             Type::Type(tid) => self.is_free(tid),
-            Type::Projection(p) => p.args.iter().any(|tid| self.is_free(tid)),
+            Type::Projection(p) => true,
         }
     }
 

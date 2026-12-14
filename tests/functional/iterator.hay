@@ -1,0 +1,20 @@
+include "std/range.hay"
+
+fn less_than_5(u64) -> [bool] { 5 < }
+fn bool_to_u64(bool) -> [u64] if { 1 } else { 0 }
+
+fn debug((u64 u64)) {
+    unpack as [value idx]
+    idx   print 
+    ": "  print 
+    value println
+}
+
+fn main() {
+    0 10 Range.new
+    Range.into_iter
+    &less_than_5 Iter.map
+    &bool_to_u64 Iter.map
+    Iter.enumerate
+    &debug Iter.for_each
+}

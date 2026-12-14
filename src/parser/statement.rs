@@ -7,6 +7,7 @@ pub struct FunctionDefinition<'src> {
     pub name: Token<'src>,
     pub params: Vec<ParseType<'src>>,
     pub signature: Signature<'src>,
+    pub predicates: Vec<ParseType<'src>>,
     pub expr: ParseExpr<'src>,
 }
 

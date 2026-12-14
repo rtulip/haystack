@@ -1,0 +1,30 @@
+struct Range {
+    u64: start
+    u64: end
+}
+
+fn Range.new(u64 u64) -> [Range] {
+    #Range pack
+}
+
+struct RangeIter {
+    Range: range
+    u64: current
+}
+
+fn Range.into_iter(Range) -> [RangeIter] {
+    dup ->start #RangeIter pack
+}
+
+impl Iterator<RangeIter> {
+    u64: Item
+    fn Iter.next(&mut.RangeIter: self) -> [Option<u64>] {
+        self->current self->range->end < if {
+            self->current
+            dup 1 + &mut.self->current |<
+            Option.Some
+        } else {
+            Option.None
+        }
+    }
+}

@@ -836,12 +836,16 @@ impl<'src> Parser<'src> {
     // fn <ident> <params>? <signature> <expr>
     fn parse_function(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
         let (name, params, signature) = self.parse_function_def(start)?;
+        self.strip_whitespace();
+        let predicates = self.parse_predicates()?;
+        self.strip_whitespace();
         let expr = self.parse_expr()?;
 
         Ok(Statememt::FunctionDefinition(FunctionDefinition {
             name,
             params,
             signature,
+            predicates,
             expr,
         }))
     }

@@ -14,6 +14,11 @@ requires [Print<T>]
 fn Option.Some<T>(T) -> [Option<T>::Some] { #Option::Some pack }
 fn Option.None<T>() -> [Option<T>::None] { #Option::None pack }
 
+fn Option.is_some<T>(Option<T>) -> [bool] match {
+    Option::None false
+    else         true
+}
+
 fn Option.is_none<T>(Option<T>) -> [bool] match {
     Option::None true
     else         false

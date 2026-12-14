@@ -1058,7 +1058,7 @@ where
                 let (tid, ident) = stack.pop().unwrap();
                 self.generate_haystack_function_call(tid, Self::format_stack_ident(ident), stack)?;
             }
-            ExprKind::Type(inner_tid) => {
+            ExprKind::Type(_) => {
                 let FunctionType { input, output } = self.get_stack_effect(tid);
                 assert!(input.len() == 0);
                 assert!(output.is_reachable());
@@ -1072,7 +1072,7 @@ where
                     "    const {} {} = {};",
                     Self::format_metatype_tid(),
                     Self::format_stack_ident(ident),
-                    Self::format_metatype(*inner_tid)
+                    Self::format_metatype(output[0]),
                 )?
             }
             ExprKind::UncheckedCast => {

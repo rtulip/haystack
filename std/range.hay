@@ -22,9 +22,9 @@ impl Iterator<RangeIter> {
         self->current self->range->end < if {
             self->current
             dup 1 + &mut.self->current |<
-            Option.Some
+            Option::Some
         } else {
-            Option.None
+            Option::None
         }
     }
 }

@@ -18,7 +18,7 @@ use crate::{
     },
     parser::{
         argument::Argument,
-        expr::{ParseExpr, ParseExprKind, ParseMatchExpr, ParsePlace},
+        expr::{ParseEnumExpr, ParseExpr, ParseExprKind, ParseMatchExpr, ParsePlace},
         signature::Signature,
         statement::{
             EnumDefinition, ExternConst, ExternInclude, ExternType, FunctionDefinition,
@@ -27,6 +27,7 @@ use crate::{
         },
         typ::{ParamatarizedIdent, ParseType, ParseTypePath},
     },
+    typecheck::expr::Expr,
 };
 
 use super::{
@@ -387,6 +388,40 @@ impl<'src> Parser<'src> {
             kind: ParseExprKind::Place(place),
             token,
         })
+    }
+
+    fn parse_enum_expr(&mut self) -> Result<ParseExpr<'src>, HayError> {
+        let base = self.expect(TokenKind::ident())?;
+        let params = self.parse_type_param_list()?;
+        self.expect(TokenKind::Marker(Marker::DoubleColon))?;
+        let variant = self.expect(TokenKind::ident())?;
+
+        let mut path = vec![
+            ParamatarizedIdent { base: base.clone(), params },
+            ParamatarizedIdent {
+                base: variant,
+                params: vec![],
+            },
+        ];
+
+        let ty = ParseType::Path(ParseTypePath { path });
+
+        Ok(ParseExpr {
+            kind: ParseExprKind::Enum(ParseEnumExpr { ty }),
+            token: base,
+        })
+    }
+
+    fn parse_from_ident(&mut self) -> Result<ParseExpr<'src>, HayError> {
+        let tok = self.peek_n(2);
+        match tok {
+            Some(tok) => match &tok.kind {
+                TokenKind::Marker(Marker::DoubleColon)
+                | TokenKind::Operator(Operator::LessThan) => self.parse_enum_expr(),
+                _ => self.parse_place_expr(),
+            },
+            None => todo!(),
+        }
     }
 
     fn parse_type_expr(&mut self) -> Result<ParseExpr<'src>, HayError> {
@@ -795,7 +830,7 @@ impl<'src> Parser<'src> {
     fn parse_expr(&mut self) -> Result<ParseExpr<'src>, HayError> {
         self.strip_whitespace();
         match &self.peek().kind {
-            TokenKind::Ident(_) => self.parse_place_expr(),
+            TokenKind::Ident(_) => self.parse_from_ident(),
             TokenKind::Marker(Marker::LeftBrace) => self.parse_block_expr(),
             TokenKind::Marker(Marker::Hash) => self.parse_type_expr(),
             TokenKind::Marker(Marker::LeftParen) => self.parse_tuple_expr(),

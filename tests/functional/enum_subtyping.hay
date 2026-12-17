@@ -3,7 +3,7 @@ enum Foo {
 }
 
 fn Foo.new() -> [Foo] { #Foo::Bar pack }
-fn Foo.bar() -> [Foo::Bar] { #Foo::Bar pack }
+fn Foo.bar() -> [Foo::Bar] Foo::Bar
 fn take_foo(Foo) { drop "Take Foo" println } 
 fn take_foo_bar(Foo::Bar) { drop "Take Foo::Bar" println } 
 

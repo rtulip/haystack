@@ -11,7 +11,7 @@ fn Colour.Green() -> [Colour] { #Colour::Green pack }
 fn Colour.take(Colour) drop
 
 fn main() {
-    #Colour::Red pack Colour.take
+    Colour::Red pack Colour.take
 }
 
 enum WebEvent {

@@ -1,6 +1,15 @@
 use std::{collections::HashMap, fmt::Debug, todo};
 
-use crate::typecheck::{constraint::ConstraintOrigin, expr::Var, typ::{typ::{Projection, Type}, type_id::TypeId, type_var::TypeVar}, typestore::{TypeStore, inference::InferenceError}};
+use crate::typecheck::{
+    constraint::ConstraintOrigin,
+    expr::Var,
+    typ::{
+        typ::{Projection, Type},
+        type_id::TypeId,
+        type_var::TypeVar,
+    },
+    typestore::{inference::InferenceError, TypeStore},
+};
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct TypeClassId(pub usize);
@@ -250,10 +259,11 @@ impl Environment {
         &self,
         typestore: &mut TypeStore<M>,
         predicates: &[TypePredicate],
-        meta: &M
+        meta: &M,
     ) -> Result<(Self, HashMap<TypeVar, TypeId>), InferenceError<M>>
     where
-        M: Debug + Clone + PartialEq + Eq, {
+        M: Debug + Clone + PartialEq + Eq,
+    {
         let mut env = self.clone();
 
         let mut associated_type_origins = HashMap::new();
@@ -282,7 +292,7 @@ impl Environment {
                     typestore.intern(Type::RigidTypeVar(tyvar))
                 })
                 .collect();
-            
+
             let p_impl = InterfaceImpl {
                 cid: p.cid,
                 vars: vec![],

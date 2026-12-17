@@ -21,8 +21,8 @@ fn Str.print_chars(Str: s) {
 }
 
 fn main() {
-    12345 Option.Some &transform Option.map println
-    Option.None &transform Option.map println
+    12345 Option::Some &transform Option.map println
+    Option::None &transform Option.map println
     false println
     "Hello World" println
     12345 println
@@ -31,5 +31,9 @@ fn main() {
     0xFF println
     
     "Hello World" Str.print_chars
+
+    5 Option::Some #Option hint println
+    Option<u64>::None #Option hint println
+
 
 }

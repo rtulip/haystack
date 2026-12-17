@@ -5,22 +5,12 @@ enum Message {
     (u64 u64) : Move // (x y)
 }
 
-fn Message.Quit() -> [Message::Quit] {
-    #Message::Quit pack
-}
-
-fn Message.Write(Str) -> [Message::Write] {
-    #Message::Write pack
-}
-
 fn Message.RGB(u8 u8 u8) -> [Message::RGB] {
-    #(u8 u8 u8) pack
-    #Message::RGB pack
+    #(u8 u8 u8) pack Message::RGB
 }
 
 fn Message.Move(u64 u64) -> [Message::Move] {
-    #(u64 u64) pack
-    #Message::Move pack
+    #(u64 u64) pack Message::Move
 }
 
 // fn Message.handle(Message) {
@@ -59,11 +49,11 @@ fn Message.handle(Message) match {
 
 
 fn main() {
-                   Message.Quit  Message.handle // prints `Quit`
-    "Hello World"  Message.Write Message.handle // prints `Write(Hello World)`
-    0xFFu8 0u8 0u8 Message.RGB   Message.handle // prints `(R: 255, G: 0, B: 0)
-    5 10           Message.Move  Message.handle // prints `Move x: 5
-                                                //         Move y: 10`
+                   Message::Quit  Message.handle // prints `Quit`
+    "Hello World"  Message::Write Message.handle // prints `Write(Hello World)`
+    0xFFu8 0u8 0u8 Message.RGB    Message.handle // prints `(R: 255, G: 0, B: 0)
+    5 10           Message.Move   Message.handle // prints `Move x: 5
+                                                 //         Move y: 10`
 }
 
 fn process<T>(T) drop

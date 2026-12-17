@@ -9,6 +9,6 @@ fn foo(Foo) -> [Str] match {
 }
 
 fn main() {
-    #Foo::Bar pack foo println
-    #Foo::Baz pack foo println
+    Foo::Bar foo println
+    Foo::Baz foo println
 }

@@ -74,6 +74,6 @@ fn main() {
 fn hint<T>(T Type<T>) -> [T] drop
 
 fn main() {
-    Option.None #Option<u64> hint println
+    Option::None #Option<u64> hint println
 }
 ```

@@ -44,6 +44,11 @@ impl<'src> ParsePlace<'src> {
 }
 
 #[derive(Debug)]
+pub struct ParseEnumExpr<'src> {
+    pub ty: ParseType<'src>,
+}
+
+#[derive(Debug)]
 pub enum ParseExprKind<'src> {
     Place(ParsePlace<'src>),
     Projection(Vec<&'src str>),
@@ -69,6 +74,7 @@ pub enum ParseExprKind<'src> {
     SizeOf,
     Read,
     Write,
+    Enum(ParseEnumExpr<'src>),
 }
 
 #[derive(Debug)]

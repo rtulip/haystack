@@ -25,7 +25,7 @@ fn File.size(File) -> [u64] {
 
 fn File.read_to_string(Str) -> [Result<String File.Error>] {
 
-    File.Mode.read_binary File.open match {
+    File.Mode::ReadBinary File.open match {
         Result::Ok {
             as [file]
             file File.size as [len]

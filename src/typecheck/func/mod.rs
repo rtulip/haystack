@@ -60,7 +60,8 @@ where
         Lookup: MemberLookup,
     {
         typestore.solidify_vars(&self.params)?;
-        let (mut env, associated_type_origins) = env.assume_predicates(typestore, &self.predicates, &self.expr.meta)?;
+        let (mut env, associated_type_origins) =
+            env.assume_predicates(typestore, &self.predicates, &self.expr.meta)?;
 
         let (expr, unbound) =
             typestore.type_check(self.expr, &self.ty.input, &self.ty.output, &mut env, lookup)?;
@@ -85,10 +86,7 @@ where
         });
 
         let tid = typestore.intern(Type::Function(self.ty));
-        let tid = typestore
-            .normalize_ty(&env, tid, &expr.meta.0)
-            .unwrap()
-            .1;
+        let tid = typestore.normalize_ty(&env, tid, &expr.meta.0).unwrap().1;
 
         let tid = typestore.replace(tid, &associated_type_origins);
         let tid = typestore.lower(tid);

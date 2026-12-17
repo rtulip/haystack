@@ -17,8 +17,8 @@ requires [Iterator<I>] {
     U: Item
     fn Iter.next(&mut.MapIterator<I Iterator<I>::Item U>: self) -> [Option<U>] {
         &mut.self->iter Iter.next match {
-            Option::Some { &self->f |> call Option.Some }
-            Option::None Option.None
+            Option::Some { &self->f |> call Option::Some }
+            Option::None Option::None
         }
     }
 }
@@ -35,10 +35,10 @@ requires [Iterator<I>] {
         &mut.self->iter Iter.next match {
             Option::Some { 
                 as [item]
-                (item self->idx) Option.Some 
+                (item self->idx) Option::Some 
                 &mut.self->idx u64.inc 
             }
-            Option::None Option.None
+            Option::None Option::None
         }
     }
 }
@@ -59,12 +59,12 @@ requires [Iterator<I1> Iterator<I2>] {
                 &mut.self->iter2 Iter.next match {
                     Option::Some {
                         as [item2]
-                        (item1 item2) Option.Some
+                        (item1 item2) Option::Some
                     } 
-                    Option::None Option.None
+                    Option::None Option::None
                 }
             }
-            Option::None Option.None
+            Option::None Option::None
         }
     }
 }

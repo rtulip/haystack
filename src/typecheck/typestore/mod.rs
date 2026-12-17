@@ -2412,7 +2412,6 @@ where
         tid: TypeId,
         meta: &M,
     ) -> Result<(Type, TypeId), InferenceErrorKind> {
-        
         let (ty, tid) = match self.get(tid).expect("Type Ids should be resolvable") {
             Type::Builtin(b) => (Type::Builtin(*b), tid),
             Type::Extern(e) => (Type::Extern(*e), tid),
@@ -2524,8 +2523,8 @@ where
 
                 match self.get_matching_impl(env, p.cid, &args, meta)? {
                     ImplResolution::Match(QualifiedInterfaceImpl {
-                    associated_types, ..
-                }) => {
+                        associated_types, ..
+                    }) => {
                         assert!(
                             p.idx < associated_types.len(),
                             "{} should be less than {}: {}. {}",
@@ -2535,10 +2534,9 @@ where
                             self.fmt(tid),
                         );
                         self.normalize_ty(env, associated_types[p.idx], meta)?
-                    },
+                    }
                     ImplResolution::Assumed => todo!(),
-                    ImplResolution::Unmatched |
-                    ImplResolution::Defer => {
+                    ImplResolution::Unmatched | ImplResolution::Defer => {
                         let args = p
                             .args
                             .iter()
@@ -2551,7 +2549,7 @@ where
                         });
                         let tid = self.intern(ty.clone());
                         (ty, tid)
-                    },
+                    }
                 }
             }
         };
@@ -3059,12 +3057,7 @@ where
                     let mut candidate_defer = false;
 
                     for (expected, found) in i.args.iter().zip(args.iter()) {
-                        let result = self.unify_ty_ty(
-                            env,
-                            *expected,
-                            *found,
-                            meta,
-                        );
+                        let result = self.unify_ty_ty(env, *expected, *found, meta);
 
                         match result {
                             Ok(InferenceStatus::Defer) => candidate_defer = true,

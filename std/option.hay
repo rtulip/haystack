@@ -11,9 +11,6 @@ requires [Print<T>]
     }
 }
 
-fn Option.Some<T>(T) -> [Option<T>::Some] { #Option::Some pack }
-fn Option.None<T>() -> [Option<T>::None] { #Option::None pack }
-
 fn Option.is_some<T>(Option<T>) -> [bool] match {
     Option::None false
     else         true
@@ -36,7 +33,7 @@ fn Option.unwrap_or<T>(T Option<T>) -> [T] match {
 
 fn Option.map<T U>(Option<T>: opt fn(T) -> [U]: f) -> [Option<U>] {
     opt match {
-        Option::Some { f Option.Some }
-        Option::None Option.None 
+        Option::Some { f Option::Some }
+        Option::None Option::None 
     }
 }

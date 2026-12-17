@@ -25,7 +25,7 @@ fn Vec.get<T>(u64: n &Vec<T>: self) -> [Option<T>] {
     n self->len < if {
         n self->slice Slice.get
     } else {
-        Option.None
+        Option::None
     }
 }
 

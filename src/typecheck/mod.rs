@@ -685,6 +685,20 @@ impl<'src> TypeCheck<'src> {
                     expr.token.clone(),
                 ))
             }
+            ParseExprKind::Enum(e) => {
+                let tid = self.get_tid(&e.ty)?;
+                let tid = self
+                    .typestore
+                    .metatype(&self.env, tid, None, &expr.token)
+                    .map_err(|e| todo!("{e:?}"))?;
+                Ok(Expr::block(
+                    [
+                        Expr::typ(tid, expr.token.clone()),
+                        Expr::pack(expr.token.clone()),
+                    ],
+                    expr.token.clone(),
+                ))
+            }
             ParseExprKind::Projection(proj) => Ok(Expr::projection(proj, expr.token.clone())),
             ParseExprKind::Literal(literal) => match literal {
                 Literal::Bool(b) => Ok(Expr::bool(*b, expr.token.clone())),
@@ -1907,15 +1921,11 @@ impl<'src> TypeCheck<'src> {
         expected_tid: TypeId,
         tid: TypeId,
         replacements: &HashMap<TypeVar, TypeId>,
-        predicates: &[TypePredicate]
+        predicates: &[TypePredicate],
     ) -> Result<(), HayError> {
-
-         let (mut env, _) = self.env
-            .assume_predicates(
-                &mut self.typestore,
-                predicates,
-                token,
-            )
+        let (mut env, _) = self
+            .env
+            .assume_predicates(&mut self.typestore, predicates, token)
             .map_err(|e| self.map_inference_err(e))?;
 
         let expected_tid = self.typestore.replace(expected_tid, &replacements);
@@ -1929,7 +1939,7 @@ impl<'src> TypeCheck<'src> {
             .normalize_ty(&mut env, tid, token)
             .map_err(|_| todo!())?
             .1;
-        
+
         if expected_tid != tid {
             return Err(HayError::new(
                 format!(
@@ -2041,7 +2051,7 @@ impl<'src> TypeCheck<'src> {
                 *expected_tid,
                 tid,
                 &replacements,
-                &parent_predicates
+                &parent_predicates,
             )?;
 
             let expr =
@@ -2448,7 +2458,7 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         &mut self,
         original: TypeId,
         substitutions: &HashMap<TypeVar, TypeId>,
-    ) -> TypeId {        
+    ) -> TypeId {
         let replaced = self.typestore.replace(original, substitutions);
         let normalized = self
             .typestore

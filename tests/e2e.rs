@@ -408,15 +408,16 @@ mod compilation_test {
     // on demand (it is absent when CARGO_TARGET_DIR points elsewhere).
     #[test]
     fn missing_target_dir() {
-        let dir = std::env::temp_dir().join(format!(
-            "haystack_missing_target_{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("haystack_missing_target_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // The compiler resolves `std/` and `src/codegen/errno.h` relative to the
         // working directory, so copy them in.
         for sub in ["std", "src"] {
-            copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join(sub), &dir.join(sub));
+            copy_dir(
+                &Path::new(env!("CARGO_MANIFEST_DIR")).join(sub),
+                &dir.join(sub),
+            );
         }
         let source = dir.join("missing_target_dir_hello.hay");
         std::fs::write(&source, "fn main() {\n    \"Hello World!\" println\n}\n").unwrap();

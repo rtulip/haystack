@@ -1,0 +1,27 @@
+
+include "std/file.hay"
+include "selfhost/lex/scanner.hay"
+
+fn main(u64: argc &&char: argv) {
+
+    argc 2 < if {
+        "Usage: %s <file> [-r/--run]"c (argv |>) printf drop
+        1 exit
+    }
+
+    argv 1 + |> Str.from_cstr as [file]
+
+    file File.read_to_string match {
+        Result::Ok {}
+        Result::Err {
+            as [e]
+            "Failed to open file" println
+            1 exit
+        }
+    }
+
+    as [source]
+
+    file source #Str cast Scanner.new drop
+
+}

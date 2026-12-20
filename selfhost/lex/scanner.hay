@@ -1,0 +1,28 @@
+
+enum Token {
+    TODO
+}
+
+struct Scanner {
+    Str: file
+    Str: source
+    Vec<Token>: tokens
+    u64: start
+    u64: current
+    u64: line
+    u64: token_start
+    u64: token_end
+}
+
+fn Scanner.new(
+    Str // file
+    Str // source
+) -> [Scanner] {
+    Vec.new // tokens
+    0       // start
+    0       // current
+    1       // line
+    1       // token_start
+    1       // token_end
+    #Scanner pack
+}

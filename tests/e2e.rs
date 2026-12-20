@@ -119,73 +119,10 @@ mod compilation_test {
             run_test("tests/functional/iterator.hay");
         }
 
-        // Self-contained so the test can run on its own without fixture files:
-        // the inner match consumes an item below the matched enum.
+        // The inner match consumes an item below the matched enum.
         #[test]
         fn nested_match() {
-            const SOURCE: &str = r#"fn both(Option<u64> Option<u64>) -> [Option<u64>] {
-    match {
-        Option::Some {
-            as [a]
-            match {
-                Option::Some {
-                    as [b]
-                    a b + Option::Some
-                }
-                Option::None { Option::None }
-            }
-        }
-        Option::None { drop Option::None }
-    }
-}
-
-fn show(Option<u64>) {
-    match {
-        Option::Some { as [v] v println }
-        Option::None { "none" println }
-    }
-}
-
-fn main() {
-    1 Option::Some
-    2 Option::Some
-    both show
-    1 Option::Some
-    Option::None
-    both show
-    Option::None
-    2 Option::Some
-    both show
-    Option::None
-    Option::None
-    both show
-    "done" println
-}
-"#;
-            let dir =
-                std::env::temp_dir().join(format!("haystack_nested_match_{}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
-            for sub in ["std", "src"] {
-                copy_dir(
-                    &Path::new(env!("CARGO_MANIFEST_DIR")).join(sub),
-                    &dir.join(sub),
-                );
-            }
-            let source = dir.join("nested_match.hay");
-            std::fs::write(&source, SOURCE).unwrap();
-
-            let output = Command::new(env!("CARGO_BIN_EXE_haystack"))
-                .current_dir(&dir)
-                .arg(&source)
-                .arg("--run")
-                .output()
-                .expect("Failed to execute compiler");
-            let _ = std::fs::remove_dir_all(&dir);
-
-            let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-            assert!(output.status.success(), "Compiler failed: {stderr}");
-            assert_eq!(stdout, "3\nnone\nnone\nnone\ndone\n");
+            run_test("tests/functional/nested_match.hay");
         }
     }
 

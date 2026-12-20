@@ -1,0 +1,31 @@
+fn both(Option<u64> Option<u64>) -> [Option<u64>] {
+    match {
+        Option::Some {
+            as [a]
+            match {
+                Option::Some {
+                    as [b]
+                    a b + Option::Some
+                }
+                Option::None { Option::None }
+            }
+        }
+        Option::None { drop Option::None }
+    }
+}
+
+fn main() {
+    1 Option::Some
+    2 Option::Some
+    both println
+    1 Option::Some
+    Option::None
+    both println
+    Option::None
+    2 Option::Some
+    both println
+    Option::None
+    Option::None
+    both println
+    "done" println
+}

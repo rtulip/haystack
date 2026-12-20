@@ -7,3 +7,14 @@ impl Print<char> {
         "%c\n"c swap printf drop
     }
 }
+
+impl Compare<char char> {
+    fn eq(char: left char: right) -> [bool] {
+        left  #u64 cast
+        right #u64 cast ==
+    }
+    fn lt(char: left char: right) -> [bool] {
+        left  #u64 cast
+        right #u64 cast <
+    }
+}

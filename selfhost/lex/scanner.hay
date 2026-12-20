@@ -1,6 +1,10 @@
+include "selfhost/lex/token.hay"
 
-enum Token {
-    TODO
+fn TODO(Str) {
+
+    "Todo: " print println
+    1 exit
+
 }
 
 struct Scanner {
@@ -25,4 +29,67 @@ fn Scanner.new(
     1       // token_start
     1       // token_end
     #Scanner pack
+}
+
+fn Scanner.add_token(TokenKind: kind &mut.Scanner: self) {
+    kind
+    self->start self->current self->source Str.substr
+    self->file
+    self->line
+    self->token_start
+    self->token_end
+    Token.new
+    &mut.self->tokens Vec.push
+}
+
+fn Scanner.advance(&mut.Scanner: self) -> [char] {
+    self->source->data self->current + |>
+    &mut.self->current u64.inc
+    &mut.self->token_end u64.inc
+}
+
+fn Scanner.scan_token(&mut.Scanner: self) -> [Result<() Str>] {
+
+    self Scanner.advance as [c]
+    c '(' == if {
+        Marker::LeftParen TokenKind::Marker self Scanner.add_token
+    } else {
+        self->file self->line self->token_start self->token_end Loc.new println
+        " Unexpected Character: `" print c print "`" println
+        
+        "Scan Tokens" TODO
+    }
+
+
+    "TODO!" println 1 exit
+
+}
+
+fn Scanner.scan_tokens(Scanner: self) -> [Result<Vec<Token> Str>] {
+
+    while true do {
+
+        self->current &mut.self->start |<
+        self->token_end &mut.self->token_start |<
+        &mut.self Scanner.scan_token match {
+            Result::Ok drop
+            Result::Err {
+                "TODO!" println
+                1 exit
+            }
+        }
+    }
+
+    
+    TokenKind::EoF 
+    "" 
+    self->file 
+    self->line 
+    self->token_start 
+    self->token_end 
+    Token.new
+    
+    &mut.self->tokens Vec.push
+
+    self->tokens Result::Ok
 }

@@ -22,6 +22,7 @@ fn main(u64: argc &&char: argv) {
 
     as [source]
 
-    file source #Str cast Scanner.new drop
+    file source #Str cast Scanner.new Scanner.scan_tokens 
+    as [x]
 
 }

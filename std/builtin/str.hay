@@ -6,6 +6,18 @@ fn Str.from_cstr(&char) -> [Str] {
     dup c.strlen #u64 cast #Str pack
 }
 
+fn Str.substr(u64: start u64: end Str: self) -> [Str] {
+    
+    (end start <) (self->len end <) or if {
+        ""
+    } else {
+        self->data start +
+        end start -
+        #Str pack
+    }
+
+}
+
 impl Print<Str> {
     fn print(Str: s) { 
         "%.*s"c (s->len s->data) printf drop

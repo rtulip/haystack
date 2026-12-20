@@ -1,0 +1,142 @@
+include "std/range.hay"
+
+struct Loc {
+    Str: file
+    u64: line
+    Range: span
+}
+
+fn Loc.new(Str: file u64: line u64: start u64: end) -> [Loc] {
+    file line start end Range.new #Loc pack
+}
+
+impl Print<Loc> {
+    fn print(Loc: self) {
+        self->file print ":" print 
+        self->line print ":" print
+        self->span->start print
+    }
+}
+
+enum Marker {
+    LeftBrace
+    RightBrace
+    LeftParen
+    RightParen
+    LeftBracket
+    RightBracket
+    Colon
+    DoubleColon
+    Arrow
+    Hash
+    Dot
+}
+
+enum Operator {
+    Plus
+    Minus
+    Star
+    Slash
+    LessThan
+    LessEqual
+    GreaterThan
+    GreaterEqual
+    Equal
+    BangEqual
+    Bang
+    Modulo
+    Read
+    Write
+    Ampersand
+    Pipe
+    Caret
+}
+
+enum Intrinsic {
+    UncheckedCast
+    U64Add
+    U64Sub
+    U64Mul
+    U64Eq
+    U64Lt
+    PtrAdd
+    PtrMutAdd
+}
+
+enum Keyword {
+    Function
+    As
+    If
+    Else
+    While
+    Do
+    Struct
+    Enum
+    Include
+    SizeOf
+    Impl
+    Mut
+    Interface
+    Requires
+    Match
+    Pack
+    Unpack
+    Extern
+    Call
+    Type
+    Const
+}
+
+enum Literal {
+    bool: Bool
+    Str: Char
+    Str: String
+    Str: CString
+    u8: U8
+    u64: U64
+}
+
+enum TokenKind {
+    Str: Ident
+    Marker: Marker
+    Operator: Operator
+    Keyword: Keyword
+    Intrinsic: Intrinsic
+    Literal: Literal
+    Whitespace
+    EoF
+}
+
+fn TokenKind.string() -> [TokenKind::Literal] {
+    "" Literal::String TokenKind::Literal
+}
+
+fn TokenKind.ident() -> [TokenKind::Ident] {
+    "" TokenKind::Ident
+}
+
+fn TokenKind.u64() -> [TokenKind::Literal] {
+    0 Literal::U64 TokenKind::Literal
+}
+
+struct Token {
+    TokenKind: kind
+    Str: lexeme
+    Loc: loc
+}
+
+fn Token.new(
+    TokenKind: kind
+    Str: lexeme
+    Str: file
+    u64: line
+    u64: start
+    u64: end
+) -> [Token] {
+
+    kind
+    lexeme
+    file line start end Loc.new
+    #Token pack
+
+}

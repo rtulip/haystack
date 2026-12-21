@@ -118,6 +118,11 @@ mod compilation_test {
         fn iterator() {
             run_test("tests/functional/iterator.hay");
         }
+
+        #[test]
+        fn ordering() {
+            run_test("tests/functional/ordering.hay");
+        }
     }
 
     mod typecheck {

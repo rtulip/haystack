@@ -397,7 +397,10 @@ impl<'src> Parser<'src> {
         let variant = self.expect(TokenKind::ident())?;
 
         let mut path = vec![
-            ParamatarizedIdent { base: base.clone(), params },
+            ParamatarizedIdent {
+                base: base.clone(),
+                params,
+            },
             ParamatarizedIdent {
                 base: variant,
                 params: vec![],
@@ -698,11 +701,11 @@ impl<'src> Parser<'src> {
                 Operator::Star => ParseExprKind::Place(ParsePlace::ident("mul")),
                 Operator::Slash => todo!(),
                 Operator::LessThan => ParseExprKind::Place(ParsePlace::ident("lt")),
-                Operator::LessEqual => todo!(),
-                Operator::GreaterThan => todo!(),
-                Operator::GreaterEqual => todo!(),
+                Operator::LessEqual => ParseExprKind::Place(ParsePlace::ident("le")),
+                Operator::GreaterThan => ParseExprKind::Place(ParsePlace::ident("gt")),
+                Operator::GreaterEqual => ParseExprKind::Place(ParsePlace::ident("ge")),
                 Operator::Equal => ParseExprKind::Place(ParsePlace::ident("eq")),
-                Operator::BangEqual => todo!(),
+                Operator::BangEqual => ParseExprKind::Place(ParsePlace::ident("ne")),
                 Operator::Modulo => todo!(),
                 Operator::Read => ParseExprKind::Read,
                 Operator::Write => ParseExprKind::Write,

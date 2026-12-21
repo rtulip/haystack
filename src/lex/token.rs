@@ -161,11 +161,15 @@ impl std::fmt::Display for Operator {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Intrinsic {
     UncheckedCast,
+    UntypedLt,
+    UntypedLe,
+    UntypedGt,
+    UntypedGe,
+    UntypedEq,
+    UntypedNe,
     U64Add,
     U64Sub,
     U64Mul,
-    U64Eq,
-    U64Lt,
     PtrAdd,
     PtrMutAdd,
 }
@@ -178,8 +182,12 @@ impl std::fmt::Display for Intrinsic {
             Intrinsic::U64Add => write!(f, "__u64_add")?,
             Intrinsic::U64Sub => write!(f, "__u64_sub")?,
             Intrinsic::U64Mul => write!(f, "__u64_mul")?,
-            Intrinsic::U64Eq => write!(f, "__u64_eq")?,
-            Intrinsic::U64Lt => write!(f, "__u64_lt")?,
+            Intrinsic::UntypedEq => write!(f, "__untyped_eq")?,
+            Intrinsic::UntypedNe => write!(f, "__untyped_ne")?,
+            Intrinsic::UntypedLt => write!(f, "__untyped_lt")?,
+            Intrinsic::UntypedLe => write!(f, "__untyped_le")?,
+            Intrinsic::UntypedGt => write!(f, "__untyped_gt")?,
+            Intrinsic::UntypedGe => write!(f, "__untyped_ge")?,
             Intrinsic::PtrAdd => write!(f, "__ptr_add")?,
             Intrinsic::PtrMutAdd => write!(f, "__ptr_mut_add")?,
         }
@@ -275,8 +283,13 @@ impl Keyword {
         map.insert("__u64_add", TokenKind::Intrinsic(Intrinsic::U64Add));
         map.insert("__u64_sub", TokenKind::Intrinsic(Intrinsic::U64Sub));
         map.insert("__u64_mul", TokenKind::Intrinsic(Intrinsic::U64Mul));
-        map.insert("__u64_eq", TokenKind::Intrinsic(Intrinsic::U64Eq));
-        map.insert("__u64_lt", TokenKind::Intrinsic(Intrinsic::U64Lt));
+        map.insert("__untyped_eq", TokenKind::Intrinsic(Intrinsic::UntypedEq));
+        map.insert("__untyped_ne", TokenKind::Intrinsic(Intrinsic::UntypedNe));
+        map.insert("__untyped_gt", TokenKind::Intrinsic(Intrinsic::UntypedGt));
+        map.insert("__untyped_ge", TokenKind::Intrinsic(Intrinsic::UntypedGe));
+        map.insert("__untyped_lt", TokenKind::Intrinsic(Intrinsic::UntypedLt));
+        map.insert("__untyped_le", TokenKind::Intrinsic(Intrinsic::UntypedLe));
+
         map.insert("__ptr_add", TokenKind::Intrinsic(Intrinsic::PtrAdd));
         map.insert("__ptr_mut_add", TokenKind::Intrinsic(Intrinsic::PtrMutAdd));
 

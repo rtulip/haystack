@@ -656,6 +656,12 @@ where
             | ExprKind::Bind(_)
             | ExprKind::Call
             | ExprKind::UncheckedCast
+            | ExprKind::UntypedEq
+            | ExprKind::UntypedNe
+            | ExprKind::UntypedLt
+            | ExprKind::UntypedLe
+            | ExprKind::UntypedGt
+            | ExprKind::UntypedGe
             | ExprKind::Pack
             | ExprKind::Unpack
             | ExprKind::SizeOf
@@ -663,9 +669,7 @@ where
             | ExprKind::Write
             | ExprKind::Add(_)
             | ExprKind::Sub(_)
-            | ExprKind::Mul(_)
-            | ExprKind::LessThan(_)
-            | ExprKind::Equal(_) => (
+            | ExprKind::Mul(_) => (
                 unbound,
                 Expr {
                     expr: expr.expr,
@@ -1429,6 +1433,18 @@ where
         }
     }
 
+    fn untyped_ord_or_cmp_fn(&mut self) -> FunctionType {
+        let l_tyvar = self.fresh_type_var();
+        let r_tyvar = self.fresh_type_var();
+        let l_tid = self.intern(Type::TypeVar(l_tyvar));
+        let r_tid = self.intern(Type::TypeVar(r_tyvar));
+        let bool_tid = self.intern(Type::bool());
+        FunctionType {
+            input: vec![l_tid, r_tid],
+            output: vec![bool_tid].into(),
+        }
+    }
+
     fn generate_bindings(
         vars: &Vec<TypeVar>,
         args: &Vec<TypeId>,
@@ -1981,6 +1997,48 @@ where
                 let e = Expr::unchecked_cast((expr.meta, expr_tid));
                 Ok((e, constraints))
             }
+            ExprKind::UntypedEq => {
+                let func = self.untyped_ord_or_cmp_fn();
+                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let expr_tid = self.function(func);
+                let e = Expr::untyped_eq((expr.meta, expr_tid));
+                Ok((e, constraints))
+            }
+            ExprKind::UntypedNe => {
+                let func = self.untyped_ord_or_cmp_fn();
+                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let expr_tid = self.function(func);
+                let e = Expr::untyped_ne((expr.meta, expr_tid));
+                Ok((e, constraints))
+            }
+            ExprKind::UntypedLt => {
+                let func = self.untyped_ord_or_cmp_fn();
+                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let expr_tid = self.function(func);
+                let e = Expr::untyped_lt((expr.meta, expr_tid));
+                Ok((e, constraints))
+            }
+            ExprKind::UntypedLe => {
+                let func = self.untyped_ord_or_cmp_fn();
+                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let expr_tid = self.function(func);
+                let e = Expr::untyped_le((expr.meta, expr_tid));
+                Ok((e, constraints))
+            }
+            ExprKind::UntypedGt => {
+                let func = self.untyped_ord_or_cmp_fn();
+                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let expr_tid = self.function(func);
+                let e = Expr::untyped_gt((expr.meta, expr_tid));
+                Ok((e, constraints))
+            }
+            ExprKind::UntypedGe => {
+                let func = self.untyped_ord_or_cmp_fn();
+                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let expr_tid = self.function(func);
+                let e = Expr::untyped_ge((expr.meta, expr_tid));
+                Ok((e, constraints))
+            }
             ExprKind::Pack => {
                 if stack.reachable().is_empty() {
                     todo!("Expected the type to pack to on top of stack");
@@ -2381,26 +2439,6 @@ where
                 };
                 let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
                 let e = Expr::mul(tid, (expr.meta.clone(), self.function(func)));
-                Ok((e, constraints))
-            }
-            ExprKind::Equal(tid) => {
-                let bool_tid = self.intern(Type::bool());
-                let func = FunctionType {
-                    input: vec![tid, tid],
-                    output: vec![bool_tid].into(),
-                };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
-                let e = Expr::eq(tid, (expr.meta.clone(), self.function(func)));
-                Ok((e, constraints))
-            }
-            ExprKind::LessThan(tid) => {
-                let bool_tid = self.intern(Type::bool());
-                let func = FunctionType {
-                    input: vec![tid, tid],
-                    output: vec![bool_tid].into(),
-                };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
-                let e = Expr::lt(tid, (expr.meta.clone(), self.function(func)));
                 Ok((e, constraints))
             }
         }

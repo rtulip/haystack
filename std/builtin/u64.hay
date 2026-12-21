@@ -23,8 +23,15 @@ impl Mul<u64 u64> {
 }
 
 impl Compare<u64 u64> {
-    fn eq(u64 u64) -> [bool] __u64_eq
-    fn lt(u64 u64) -> [bool] __u64_lt
+    fn eq(u64 u64) -> [bool] __untyped_eq
+    fn ne(u64 u64) -> [bool] __untyped_ne
+}
+
+impl Order<u64 u64> {
+    fn lt(u64 u64) -> [bool] __untyped_lt
+    fn le(u64 u64) -> [bool] __untyped_le
+    fn gt(u64 u64) -> [bool] __untyped_gt
+    fn ge(u64 u64) -> [bool] __untyped_ge
 }
 
 fn u64.inc(&mut.u64: x) {

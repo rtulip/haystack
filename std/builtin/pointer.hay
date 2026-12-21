@@ -18,12 +18,13 @@ fn __null<T>() -> [&mut.T] {
 }
 
 impl<T> Compare<&mut.T &mut.T> {
-    fn eq(&mut.T: left &mut.T: right) -> [bool] {
-        left #u64 __unchecked_cast
-        right #u64 __unchecked_cast ==
-    }
-    fn lt(&mut.T: left &mut.T: right) -> [bool] {
-        left #u64 __unchecked_cast
-        right #u64 __unchecked_cast <
-    }
+    fn eq(&mut.T &mut.T) -> [bool] __untyped_eq
+    fn ne(&mut.T &mut.T) -> [bool] __untyped_ne
+}
+
+impl<T> Order<&mut.T &mut.T> {
+    fn lt(&mut.T &mut.T) -> [bool] __untyped_lt
+    fn le(&mut.T &mut.T) -> [bool] __untyped_le
+    fn gt(&mut.T &mut.T) -> [bool] __untyped_gt
+    fn ge(&mut.T &mut.T) -> [bool] __untyped_ge
 }

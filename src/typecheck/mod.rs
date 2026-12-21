@@ -734,6 +734,24 @@ impl<'src> TypeCheck<'src> {
             ParseExprKind::Intrinsic(Intrinsic::UncheckedCast) => {
                 Ok(Expr::unchecked_cast(expr.token.clone()))
             }
+            ParseExprKind::Intrinsic(Intrinsic::UntypedEq) => {
+                Ok(Expr::untyped_eq(expr.token.clone()))
+            }
+            ParseExprKind::Intrinsic(Intrinsic::UntypedNe) => {
+                Ok(Expr::untyped_ne(expr.token.clone()))
+            }
+            ParseExprKind::Intrinsic(Intrinsic::UntypedGt) => {
+                Ok(Expr::untyped_gt(expr.token.clone()))
+            }
+            ParseExprKind::Intrinsic(Intrinsic::UntypedGe) => {
+                Ok(Expr::untyped_ge(expr.token.clone()))
+            }
+            ParseExprKind::Intrinsic(Intrinsic::UntypedLt) => {
+                Ok(Expr::untyped_lt(expr.token.clone()))
+            }
+            ParseExprKind::Intrinsic(Intrinsic::UntypedLe) => {
+                Ok(Expr::untyped_le(expr.token.clone()))
+            }
             ParseExprKind::Intrinsic(Intrinsic::U64Add) => {
                 let u64_tid = self.typestore.intern(Type::u64());
                 let tid = self.typestore.function(FunctionType {
@@ -771,14 +789,6 @@ impl<'src> TypeCheck<'src> {
             ParseExprKind::Intrinsic(Intrinsic::U64Mul) => {
                 let tid = self.typestore.intern(Type::u64());
                 Ok(Expr::mul(tid, expr.token.clone()))
-            }
-            ParseExprKind::Intrinsic(Intrinsic::U64Eq) => {
-                let tid = self.typestore.intern(Type::u64());
-                Ok(Expr::eq(tid, expr.token.clone()))
-            }
-            ParseExprKind::Intrinsic(Intrinsic::U64Lt) => {
-                let tid = self.typestore.intern(Type::u64());
-                Ok(Expr::lt(tid, expr.token.clone()))
             }
             ParseExprKind::Tuple(parse_exprs) => {
                 let mut exprs = vec![];
@@ -2057,18 +2067,22 @@ impl<'src> TypeCheck<'src> {
             let expr =
                 self.desugar_bindings(&fn_impl.name, &fn_impl.signature.input, &fn_impl.expr)?;
 
-            assert!(impls
-                .insert(
-                    fn_impl.name.lexeme,
-                    InterfaceFnInfo {
-                        token: fn_impl.name.clone(),
-                        tid,
-                        params: fn_impl.params.clone(),
-                        predicates: parent_predicates.clone(),
-                        body: Some(expr)
-                    }
-                )
-                .is_some());
+            assert!(
+                impls
+                    .insert(
+                        fn_impl.name.lexeme,
+                        InterfaceFnInfo {
+                            token: fn_impl.name.clone(),
+                            tid,
+                            params: fn_impl.params.clone(),
+                            predicates: parent_predicates.clone(),
+                            body: Some(expr)
+                        }
+                    )
+                    .is_some(),
+                "{}",
+                fn_impl.name
+            );
 
             self.scope.end_scope();
         }
@@ -2554,6 +2568,12 @@ impl<'a, 'src> MonoContext<'a, 'src> {
             | ExprKind::Call
             | ExprKind::SizeOf
             | ExprKind::UncheckedCast
+            | ExprKind::UntypedEq
+            | ExprKind::UntypedNe
+            | ExprKind::UntypedLe
+            | ExprKind::UntypedLt
+            | ExprKind::UntypedGe
+            | ExprKind::UntypedGt
             | ExprKind::Read
             | ExprKind::Write => expr.expr,
 
@@ -2609,8 +2629,6 @@ impl<'a, 'src> MonoContext<'a, 'src> {
             ExprKind::Add(tid) => ExprKind::Add(self.request_type(tid, substitutions)),
             ExprKind::Sub(tid) => ExprKind::Sub(self.request_type(tid, substitutions)),
             ExprKind::Mul(tid) => ExprKind::Mul(self.request_type(tid, substitutions)),
-            ExprKind::Equal(tid) => ExprKind::Equal(self.request_type(tid, substitutions)),
-            ExprKind::LessThan(tid) => ExprKind::LessThan(self.request_type(tid, substitutions)),
             ExprKind::Match(match_expr) => {
                 let cases = match_expr
                     .cases

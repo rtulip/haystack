@@ -102,11 +102,15 @@ pub enum ExprKind<'src, Meta> {
     Call,
     Type(TypeId),
     UncheckedCast,
+    UntypedLt,
+    UntypedLe,
+    UntypedGt,
+    UntypedGe,
+    UntypedEq,
+    UntypedNe,
     Add(TypeId),
     Sub(TypeId),
     Mul(TypeId),
-    Equal(TypeId),
-    LessThan(TypeId),
     Pack,
     Unpack,
     SizeOf,
@@ -269,6 +273,48 @@ impl<'src, Meta> Expr<'src, Meta> {
         }
     }
 
+    pub fn untyped_lt(meta: Meta) -> Self {
+        Expr {
+            expr: ExprKind::UntypedLt,
+            meta,
+        }
+    }
+
+    pub fn untyped_le(meta: Meta) -> Self {
+        Expr {
+            expr: ExprKind::UntypedLe,
+            meta,
+        }
+    }
+
+    pub fn untyped_gt(meta: Meta) -> Self {
+        Expr {
+            expr: ExprKind::UntypedGt,
+            meta,
+        }
+    }
+
+    pub fn untyped_ge(meta: Meta) -> Self {
+        Expr {
+            expr: ExprKind::UntypedGe,
+            meta,
+        }
+    }
+
+    pub fn untyped_eq(meta: Meta) -> Self {
+        Expr {
+            expr: ExprKind::UntypedEq,
+            meta,
+        }
+    }
+
+    pub fn untyped_ne(meta: Meta) -> Self {
+        Expr {
+            expr: ExprKind::UntypedNe,
+            meta,
+        }
+    }
+
     pub fn add(tid: TypeId, meta: Meta) -> Self {
         Expr {
             expr: ExprKind::Add(tid),
@@ -286,20 +332,6 @@ impl<'src, Meta> Expr<'src, Meta> {
     pub fn mul(tid: TypeId, meta: Meta) -> Self {
         Expr {
             expr: ExprKind::Mul(tid),
-            meta,
-        }
-    }
-
-    pub fn eq(tid: TypeId, meta: Meta) -> Self {
-        Expr {
-            expr: ExprKind::Equal(tid),
-            meta,
-        }
-    }
-
-    pub fn lt(tid: TypeId, meta: Meta) -> Self {
-        Expr {
-            expr: ExprKind::LessThan(tid),
             meta,
         }
     }
@@ -380,11 +412,15 @@ impl<'src, Meta> Expr<'src, Meta> {
             ExprKind::Call => ExprKind::Call,
             ExprKind::Type(tid) => ExprKind::Type(tid),
             ExprKind::UncheckedCast => ExprKind::UncheckedCast,
+            ExprKind::UntypedEq => ExprKind::UntypedEq,
+            ExprKind::UntypedNe => ExprKind::UntypedNe,
+            ExprKind::UntypedLt => ExprKind::UntypedLt,
+            ExprKind::UntypedLe => ExprKind::UntypedLe,
+            ExprKind::UntypedGt => ExprKind::UntypedGt,
+            ExprKind::UntypedGe => ExprKind::UntypedGe,
             ExprKind::Add(tid) => ExprKind::Add(tid),
             ExprKind::Sub(tid) => ExprKind::Sub(tid),
             ExprKind::Mul(tid) => ExprKind::Mul(tid),
-            ExprKind::Equal(tid) => ExprKind::Equal(tid),
-            ExprKind::LessThan(tid) => ExprKind::LessThan(tid),
             ExprKind::Pack => ExprKind::Pack,
             ExprKind::Unpack => ExprKind::Unpack,
             ExprKind::SizeOf => ExprKind::SizeOf,

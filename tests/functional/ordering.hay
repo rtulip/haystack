@@ -1,0 +1,26 @@
+fn main() {
+    1 2 <  println
+    2 1 <  println
+    2 2 <  println
+    
+    1 2 <= println
+    2 1 <= println
+    2 2 <= println
+    
+    1 2 >  println
+    2 1 >  println
+    2 2 >  println
+    
+    1 2 >= println
+    2 1 >= println
+    2 2 >= println
+    
+    1 2 == println
+    2 1 == println
+    2 2 == println
+    
+    1 2 != println
+    2 1 != println
+    2 2 != println
+
+}

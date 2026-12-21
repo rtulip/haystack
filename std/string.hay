@@ -13,12 +13,17 @@ fn String.push(char &mut.String) {
 }
 
 impl Print<String> {
-
     fn print(String: s) {
-
         s->chars->len as [len]
         s->chars->slice->data as [data]
         "%.*s"c (len data) printf drop
     }
+}
 
+impl Cast<String Str> {
+    fn cast(String: s Type<Str>: _) ->[Str] {
+        s->chars->slice->data
+        s->chars->len
+        #Str pack
+    }
 }

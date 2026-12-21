@@ -1480,7 +1480,13 @@ where
                 let tid = self.instantiate_tid(tid, bindings);
                 self.intern(Type::Type(tid))
             }
-            Type::Enum(_) => todo!(),
+            Type::Enum(e) => {
+                let e = EnumType {
+                    eid: e.eid,
+                    args: self.instantiate_tids(&e.args, bindings),
+                };
+                self.intern(Type::Enum(e))
+            },
             Type::Variant(_) => todo!(),
             Type::Tuple(tids) => {
                 let tids = self.instantiate_tids(&tids, bindings);

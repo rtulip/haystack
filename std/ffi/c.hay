@@ -12,5 +12,6 @@ extern fn exit as c.exit(c.int) -> !
 extern fn printf(&char ...) -> [c.int]
 extern fn realloc(&mut.c.void u64) -> [&mut.c.void]
 extern fn strlen as c.strlen(&char) -> [usize]
+extern fn memcmp as c.memcmp(&c.void &c.void usize) -> [c.int]
 
 fn c.int.to_u64(c.int) -> [u64] { #u64 cast }

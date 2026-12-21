@@ -1,0 +1,356 @@
+include "selfhost/lex/token.hay"
+include "selfhost/lex/base.hay"
+
+fn TODO(Str) {
+
+    "Todo: " print println
+    1 exit
+
+}
+
+struct Scanner {
+    Str: file
+    Str: source
+    Vec<Token>: tokens
+    u64: start
+    u64: current
+    u64: line
+    u64: token_start
+    u64: token_end
+}
+
+fn Scanner.new(
+    Str // file
+    Str // source
+) -> [Scanner] {
+    Vec.new // tokens
+    0       // start
+    0       // current
+    1       // line
+    1       // token_start
+    1       // token_end
+    #Scanner pack
+}
+
+fn Scanner.add_token(TokenKind: kind &mut.Scanner: self) {
+    kind
+    self->start self->current self->source Str.substr
+    self->file
+    self->line
+    self->token_start
+    self->token_end
+    Token.new
+    &mut.self->tokens Vec.push
+}
+
+fn Scanner.is_at_end(&Scanner: self) -> [bool] {
+    self->source->len self->current <
+}
+
+fn Scanner.advance(&mut.Scanner: self) -> [char] {
+    self->source->data self->current + |>
+    &mut.self->current   u64.inc
+    &mut.self->token_end u64.inc
+}
+
+fn Scanner.peek(&Scanner: self u64: offset) -> [char] {
+    '\0' 
+    self->current offset + 
+    self->source Str.get
+    Option.unwrap_or
+}
+
+fn Scanner.matches(&mut.Scanner: self char: expected) -> [bool] {
+    self Scanner.is_at_end if {
+        false
+    } else {
+        self 0 Scanner.peek expected == if {
+            &mut.self->current   u64.inc
+            &mut.self->token_end u64.inc
+            true
+        } else {
+            false
+        }
+    }
+}
+
+fn Scanner.newline(&mut.Scanner: self) {
+    &mut.self->line u64.inc
+    1 &mut.self->token_start |<
+    1 &mut.self->token_end |<
+}
+
+fn Scanner.valid_identifier_char(char: c) -> [bool] {
+    c ' ' == if { false }
+    else c ' ' == if { false }
+    else c '\n' == if { false }
+    else c '\t' == if { false }
+    else c '\r' == if { false }
+    else c ':' == if { false }
+    else c '{' == if { false }
+    else c '}' == if { false }
+    else c '[' == if { false }
+    else c ']' == if { false }
+    else c '(' == if { false }
+    else c ')' == if { false }
+    else c '<' == if { false }
+    else c '>' == if { false }
+    else c '+' == if { false }
+    else c '-' == if { false }
+    else c '/' == if { false }
+    else c '*' == if { false }
+    else c '=' == if { false }
+    else c '"' == if { false }
+    else { true }
+
+}
+
+fn Scanner.identifier(&mut.Scanner: self) {
+
+    while
+        self 0 Scanner.peek Scanner.valid_identifier_char
+        self Scanner.is_at_end not and
+    do {
+        self Scanner.advance drop 
+    }
+
+    self->start self->current self->source Str.substr
+    TokenKind::Ident
+    self Scanner.add_token
+
+}
+
+fn Scanner.string(&mut.Scanner: self) {
+    while 
+        self 0 Scanner.peek '"' == not
+        self Scanner.is_at_end not 
+        and
+    do {
+        self 0 Scanner.peek '\n' == if {
+            self Scanner.newline
+        }
+        self Scanner.advance drop
+    }
+
+    self Scanner.is_at_end if {
+        "todo" TODO
+    }
+
+    self Scanner.advance drop
+
+    self->start 1 +
+    self->current 1 -
+    self->source
+    Str.substr
+
+    self 'c' Scanner.matches if {
+        Literal::CString 
+    } else {
+        Literal::String 
+    }
+
+    TokenKind::Literal self Scanner.add_token
+
+}
+
+fn Scanner.char(&mut.Scanner: self) {
+
+    self Scanner.advance as [c]
+    
+    c '\\' == if {
+        self Scanner.advance as [c]
+        c 'n' == 
+        c 't' == or
+        c 'r' == or
+        c '0' == or
+        c '\'' == or 
+        c '\\' == or 
+        not if {
+            "Unknown excape character" TODO
+        }
+    }
+
+    self '\'' Scanner.matches not if {
+        "Unterminated character" TODO
+    }
+
+    self->start 1 +
+    self->current 1 -
+    self->source
+    Str.substr
+    Literal::Char TokenKind::Literal self Scanner.add_token
+
+}
+
+fn Scanner.number(&mut.Scanner: self) {
+
+    self->start
+    self->source->len
+    self->source
+    Str.substr NumberBase.new as [base]
+
+    base match {
+        NumberBase::Decimal { self->start }
+        else {
+            self Scanner.advance drop
+            self Scanner.advance drop
+            self->start 2 +
+        }
+    }
+
+    as [num_start]
+
+    base NumberBase.chars as [chars]
+    while 
+        self 0 Scanner.peek
+        chars Str.contains
+    do {
+        self Scanner.advance drop
+    }
+
+    
+
+}
+
+fn Scanner.scan_token(&mut.Scanner: self) -> [Result<() Str>] {
+
+    self Scanner.advance as [c]
+    c '(' == if {
+        Marker::LeftParen TokenKind::Marker self Scanner.add_token
+    } else c ')' == if {
+        Marker::RightParen TokenKind::Marker self Scanner.add_token
+    } else c '{' == if {
+        Marker::LeftBrace TokenKind::Marker self Scanner.add_token
+    } else c '}' == if {
+        Marker::RightBrace TokenKind::Marker self Scanner.add_token
+    } else c '[' == if {
+        Marker::LeftBracket TokenKind::Marker self Scanner.add_token
+    } else c ']' == if {
+        Marker::RightBracket TokenKind::Marker self Scanner.add_token
+    } else c ':' == if {
+        self ':' Scanner.matches if {
+            Marker::DoubleColon TokenKind::Marker self Scanner.add_token
+        } else {
+            Marker::Colon TokenKind::Marker self Scanner.add_token
+        }
+    } else c '+' == if {
+        Operator::Plus TokenKind::Operator self Scanner.add_token
+    } else c '-' == if {
+        self '>' Scanner.matches if {
+            Marker::Arrow TokenKind::Marker self Scanner.add_token
+        } else {
+            Operator::Minus TokenKind::Operator self Scanner.add_token
+        }
+    } else c '*' == if {
+        Operator::Star TokenKind::Operator self Scanner.add_token
+    } else c '/' == if {
+        self '/' Scanner.matches if {
+            // skip the comment
+            while 
+                self 0 Scanner.peek '\n' == not 
+                self Scanner.is_at_end not 
+                and
+            do 
+            {
+                self Scanner.advance drop
+            }
+            TokenKind::Whitespace self Scanner.add_token
+        } else {
+            Operator::Slash TokenKind::Operator self Scanner.add_token
+        }
+    } else c '<' == if {
+        self '=' Scanner.matches if {
+            Operator::LessEqual TokenKind::Operator self Scanner.add_token
+        } else {
+            Operator::LessThan TokenKind::Operator self Scanner.add_token
+        }
+    } else c '>' == if {
+        self '=' Scanner.matches if {
+            Operator::GreaterEqual TokenKind::Operator self Scanner.add_token
+        } else {
+            Operator::GreaterThan TokenKind::Operator self Scanner.add_token
+        }
+    } else c '%' == if {
+        Operator::Modulo TokenKind::Operator self Scanner.add_token
+    } else c '=' == if {
+        self '=' Scanner.matches if {
+            Operator::Equal TokenKind::Operator self Scanner.add_token
+        } else {
+            "unknown =?" TODO
+        }
+    } else c '!' == if {
+        self '=' Scanner.matches if {
+            Operator::BangEqual TokenKind::Operator self Scanner.add_token
+        } else {
+            Operator::Bang TokenKind::Operator self Scanner.add_token
+        }
+    } else c '|' == if {
+        self '>' Scanner.matches if {
+            Operator::Read TokenKind::Operator self Scanner.add_token
+        } else self '<' Scanner.matches if {
+            Operator::Write TokenKind::Operator self Scanner.add_token
+        } else {
+            Operator::Pipe TokenKind::Operator self Scanner.add_token
+        }
+    } else c '^' == if {
+        Operator::Caret TokenKind::Operator self Scanner.add_token
+    } else c ' ' == c '\t' == c '\r' == or or if {
+        Operator::Modulo TokenKind::Operator self Scanner.add_token
+    } else c '\n' == if {
+        self Scanner.newline
+        TokenKind::Whitespace self Scanner.add_token
+    } else c '.' == if {
+        self 0 Scanner.peek '.' ==
+        self 1 Scanner.peek '.' == and if {
+            self Scanner.identifier 
+        } else {
+            Marker::Dot TokenKind::Marker self Scanner.add_token
+        }
+    } else c '"' == if {
+        self Scanner.string
+    } else c '\'' == if {
+        self Scanner.char
+    } else c '#' == if {
+        Marker::Hash TokenKind::Marker self Scanner.add_token
+    } else c char.is_ascii_digit if {
+        self Scanner.number
+    } else {
+        self->file self->line self->token_start self->token_end Loc.new println
+        " Unexpected Character: `" print c print "`" println
+        
+        "Scan Tokens" TODO
+    }
+
+
+    "TODO!" println 1 exit
+
+}
+
+fn Scanner.scan_tokens(Scanner: self) -> [Result<Vec<Token> Str>] {
+
+    while true do {
+
+        self->current &mut.self->start |<
+        self->token_end &mut.self->token_start |<
+        &mut.self Scanner.scan_token match {
+            Result::Ok drop
+            Result::Err {
+                "TODO!" println
+                1 exit
+            }
+        }
+    }
+
+    
+    TokenKind::EoF 
+    "" 
+    self->file 
+    self->line 
+    self->token_start 
+    self->token_end 
+    Token.new
+    
+    &mut.self->tokens Vec.push
+
+    self->tokens Result::Ok
+}

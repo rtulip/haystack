@@ -22,6 +22,9 @@ impl<T> Compare<&mut.T &mut.T> {
         left #u64 __unchecked_cast
         right #u64 __unchecked_cast ==
     }
+}
+
+impl<T> Order<&mut.T &mut.T> {
     fn lt(&mut.T: left &mut.T: right) -> [bool] {
         left #u64 __unchecked_cast
         right #u64 __unchecked_cast <

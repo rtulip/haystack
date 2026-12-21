@@ -7,3 +7,31 @@ impl Print<char> {
         "%c\n"c swap printf drop
     }
 }
+
+impl Compare<char char> {
+    fn eq(char: left char: right) -> [bool] {
+        left  #u64 cast
+        right #u64 cast ==
+    }
+    
+}
+
+impl Order<char char> {
+    fn lt(char: left char: right) -> [bool] {
+        left  #u64 cast
+        right #u64 cast <
+    }
+}
+
+fn char.is_ascii_digit(char: c) -> [bool] {
+    c '0' ==
+    c '1' == or
+    c '2' == or
+    c '3' == or
+    c '4' == or
+    c '5' == or
+    c '6' == or
+    c '7' == or
+    c '8' == or
+    c '9' == or
+}

@@ -123,6 +123,12 @@ mod compilation_test {
         fn ordering() {
             run_test("tests/functional/ordering.hay");
         }
+        
+        // The inner match consumes an item below the matched enum.   
+        #[test]
+        fn nested_match() {
+            run_test("tests/functional/nested_match.hay");
+        }
     }
 
     mod typecheck {

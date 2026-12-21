@@ -24,3 +24,9 @@ fn not(bool) -> [bool] if {
 } else {
     true
 }
+
+fn or(bool bool) -> [bool] if {
+    drop true
+} else {}
+
+fn and(bool bool) -> [bool] if {} else { drop false }

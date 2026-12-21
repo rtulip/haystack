@@ -1,3 +1,11 @@
 fn exit(u64) -> ! {
     #c.int cast c.exit
 }
+
+fn memcmp<T>(&T: l &T: r u64: n) -> [bool] {
+    l    #&c.void cast
+    r    #&c.void cast
+    n #T sizeof * #usize cast
+    c.memcmp 
+    #u64 cast 0 == 
+}

@@ -1,0 +1,25 @@
+enum NumberBase {
+    Hexadecimal
+    Decimal
+    Octal
+    Binary
+}
+
+fn NumberBase.new(Str: chars) -> [NumberBase] {
+    chars "0x" Str.starts_with if {
+        NumberBase::Hexadecimal
+    } else chars "0o" Str.starts_with if {
+        NumberBase::Octal
+    } else chars "0b" Str.starts_with if {
+        NumberBase::Binary
+    } else {
+        NumberBase::Decimal
+    }
+}
+
+fn NumberBase.chars(NumberBase) -> [Str] match {
+    NumberBase::Hexadecimal "0123456789ABCDEFabcedf"
+    NumberBase::Decimal     "0123456789"
+    NumberBase::Octal       "01234567"
+    NumberBase::Binary      "01"
+}

@@ -22,5 +22,5 @@ interface Order<L R> {
     fn lt(L R) -> [bool]
     fn le(L R) -> [bool]
     fn gt(L R) -> [bool]
-    fn ge(L R) -> [bool] 
+    fn ge(L R) -> [bool]
 }

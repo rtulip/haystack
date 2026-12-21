@@ -16,3 +16,4 @@ impl Cast<c.long u64> {}
 
 impl Cast<usize u64> {}
 impl Cast<u64 usize> {}
+impl Cast<char u64> {}

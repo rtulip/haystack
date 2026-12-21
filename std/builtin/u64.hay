@@ -24,6 +24,9 @@ impl Mul<u64 u64> {
 
 impl Compare<u64 u64> {
     fn eq(u64 u64) -> [bool] __u64_eq
+}
+
+impl Order<u64 u64> {
     fn lt(u64 u64) -> [bool] __u64_lt
 }
 

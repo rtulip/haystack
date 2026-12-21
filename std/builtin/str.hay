@@ -18,11 +18,50 @@ fn Str.substr(u64: start u64: end Str: self) -> [Str] {
 
 }
 
+fn Str.get(u64: idx Str: self) -> [Option<char>] {
+    self->len idx < self->len idx == or if {
+        Option::None
+    } else {
+        self->data idx + |> Option::Some
+    }
+}
+
+fn Str.contains(char: c Str: self) -> [bool] {
+
+    false 0 while dup self->len < do {
+        as [idx]
+        self->data idx + |> c == if {
+            drop true
+        }
+
+        idx 1 + 
+    } drop
+
+}
+
+fn Str.starts_with(Str: s Str: prefix) -> [bool] {
+    s->len prefix->len < if {
+        false
+    } else {
+        0 prefix->len s Str.substr prefix ==
+    }
+}
+
 impl Print<Str> {
     fn print(Str: s) { 
         "%.*s"c (s->len s->data) printf drop
     }
     fn println(Str: s) {
         "%.*s\n"c (s->len s->data) printf drop
+    }
+}
+
+impl Compare<Str Str> {
+    fn eq(Str: l Str: r) -> [bool] {
+        l->len r->len == not if {
+            false
+        } else {
+            l->data r->data l->len memcmp
+        }
     }
 }

@@ -676,8 +676,8 @@ where
     ) -> std::fmt::Result {
         let case_tid = case.expr.meta.1;
         let FunctionType {
-            input: case_input,
             output: case_output,
+            ..
         } = self.get_stack_effect(case_tid);
         match case.pattern {
             MatchPattern::Variant(variant_tid) => {
@@ -694,14 +694,25 @@ where
                     Self::format_enum_tag(variant.eid, tid, variant.variant)
                 )?;
 
-                if !case_input.is_empty() {
+                // The case's stack effect may also consume items below the payload,
+                // so the payload comes from the concrete enum, not from the case's inputs.
+                let Type::Enum(concrete) = self.typestore.get(tid).unwrap().clone() else {
+                    unreachable!()
+                };
+                let payload = self
+                    .typestore
+                    .get_enum_variants(concrete.eid, concrete.args.clone())
+                    .get(variant.variant)
+                    .cloned()
+                    .flatten();
+                if let Some(payload_tid) = payload {
                     let ident = self.next_stack_ident();
-                    stack.push((case_input[0], ident));
+                    stack.push((payload_tid, ident));
 
                     writeln!(
                         self.w,
                         "    const {} {} = {}.value._{};",
-                        Self::format_tid(case_input[0]),
+                        Self::format_tid(payload_tid),
                         Self::format_stack_ident(ident),
                         Self::format_stack_ident(input),
                         variant.variant
@@ -728,7 +739,13 @@ where
 
         let FunctionType { input, output } = self.get_stack_effect(tid);
 
-        assert!(input.len() == 1);
+        // The stack effect lists inputs bottom to top, so the matched enum is the last one.
+        // Cases may also consume items below the enum, so they start from the full stack.
+        let enum_tid = *input.last().unwrap();
+        let case_stack = stack.clone();
+        for _ in 1..input.len() {
+            stack.pop().unwrap();
+        }
 
         let mut outvars = vec![];
         if let StackState::Reachable(output) = &output {
@@ -746,11 +763,18 @@ where
 
         let mut first = true;
         for case in &match_expr.cases {
-            self.generate_match_case(enum_input, &outvars, input[0], &case, first, stack.clone())?;
+            self.generate_match_case(
+                enum_input,
+                &outvars,
+                enum_tid,
+                &case,
+                first,
+                case_stack.clone(),
+            )?;
             first = false;
         }
         if let Some(finally) = &match_expr.finally {
-            let mut stack = stack.clone();
+            let mut stack = case_stack.clone();
             let FunctionType { output, .. } = self.get_stack_effect(finally.meta.1);
             writeln!(self.w, "    else {{")?;
             self.generate_expr(finally, &mut stack)?;

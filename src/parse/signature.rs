@@ -1,4 +1,4 @@
-use crate::parser::{argument::Argument, typ::ParseType};
+use crate::parse::{argument::Argument, typ::ParseType};
 
 #[derive(Debug, Clone)]
 pub struct Signature<'src> {

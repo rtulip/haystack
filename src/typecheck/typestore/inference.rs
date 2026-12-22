@@ -4,7 +4,7 @@ use crate::typecheck::{
     constraint::ConstraintOrigin,
     environment::{InterfaceImpl, TypeClassId},
     expr::Var,
-    typ::{typ::StackState, type_id::TypeId, type_var::TypeVar},
+    types::{typ::StackState, type_id::TypeId, type_var::TypeVar},
     typestore::Stack,
 };
 
@@ -34,8 +34,8 @@ pub enum InferenceErrorKind {
     },
     ConflictingImpls {
         cid: TypeClassId,
-        a: InterfaceImpl,
-        b: InterfaceImpl,
+        a: Box<InterfaceImpl>,
+        b: Box<InterfaceImpl>,
     },
     WrongNumberOfArgs {
         expected: Vec<TypeId>,
@@ -88,6 +88,8 @@ where
             meta: meta.clone(),
         }
     }
+
+    #[cfg(test)]
     pub fn type_param_constrained(
         var: TypeVar,
         tid: TypeId,
@@ -100,6 +102,7 @@ where
             meta: meta.clone(),
         }
     }
+
     pub fn unbound_var(var: TypeVar, origin: &ConstraintOrigin, meta: &M) -> Self {
         Self {
             kind: InferenceErrorKind::UnboundVar(var),
@@ -146,12 +149,17 @@ where
         meta: &M,
     ) -> Self {
         Self {
-            kind: InferenceErrorKind::ConflictingImpls { cid, a, b },
+            kind: InferenceErrorKind::ConflictingImpls {
+                cid,
+                a: Box::new(a),
+                b: Box::new(b),
+            },
             origin: origin.clone(),
             meta: meta.clone(),
         }
     }
 
+    #[allow(unused)]
     pub fn wrong_number_of_args(
         expected: Vec<TypeId>,
         found: Vec<TypeId>,

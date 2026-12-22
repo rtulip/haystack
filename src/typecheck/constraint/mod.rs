@@ -1,15 +1,14 @@
-use std::{cmp::Ordering, fmt::Debug};
+use std::fmt::Debug;
 
 use crate::typecheck::{
     environment::TypePredicate,
-    typ::{
+    types::{
         typ::{Stack, StackState},
         type_id::TypeId,
     },
-    typestore::inference::InferenceError,
 };
 
-use super::{expr::Var, typ::typ::Mutability};
+use super::{expr::Var, types::typ::Mutability};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Member {
@@ -69,7 +68,6 @@ pub enum ConstraintOrigin {
     EnumDef,
     UnboundVarInBody,
     ConflictingImpls,
-    ImplsMustMatch,
     IfCondition,
     TypeInstance(TypeId),
     NamedMemberAccess(TypeId),

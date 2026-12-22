@@ -3,7 +3,7 @@ use std::{collections::HashMap, fmt::Debug, todo};
 use crate::typecheck::{
     constraint::ConstraintOrigin,
     expr::Var,
-    typ::{
+    types::{
         typ::{Projection, Type},
         type_id::TypeId,
         type_var::TypeVar,
@@ -60,12 +60,6 @@ pub struct Interface {
     pub coherence: Coherence,
 }
 
-#[derive(Debug, Clone)]
-pub struct InterfaceFunction {
-    pub var: Var,
-    pub scheme: Scheme,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterfaceImpl {
     pub cid: TypeClassId,
@@ -78,6 +72,7 @@ pub struct InterfaceImpl {
 
 #[derive(Debug, Clone)]
 pub struct QualifiedInterfaceImpl {
+    #[allow(unused)]
     pub cid: TypeClassId,
     pub args: Vec<TypeId>,
     pub associated_types: Vec<TypeId>,
@@ -178,7 +173,7 @@ impl Environment {
         if q_a
             .args
             .into_iter()
-            .zip(q_b.args.into_iter())
+            .zip(q_b.args)
             .all(|(a, b)| typestore.unify_ty_ty(env, a, b, meta).is_ok())
         {
             Err(InferenceError::conflicting_impls(
@@ -212,7 +207,7 @@ impl Environment {
         if let Some(impls) = self.impls.get(&cid) {
             impls
                 .iter()
-                .map(|i| self.impls_overlap(&self, typestore, i, &iface_impl, meta))
+                .map(|i| self.impls_overlap(self, typestore, i, &iface_impl, meta))
                 .collect::<Result<Vec<_>, _>>()?;
         }
 

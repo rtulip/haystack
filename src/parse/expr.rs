@@ -1,6 +1,6 @@
 use crate::{
     lex::token::{Intrinsic, Literal, Token},
-    parser::typ::ParseType,
+    parse::typ::ParseType,
 };
 
 #[derive(Debug)]

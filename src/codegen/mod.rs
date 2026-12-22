@@ -1,23 +1,14 @@
 use std::{
-    assert_eq,
-    collections::{HashMap, HashSet},
-    eprintln,
-    fmt::Write,
-    format, iter, matches, todo, unreachable, vec, writeln,
+    assert_eq, collections::HashMap, fmt::Write, format, matches, todo, unreachable, vec, writeln,
 };
 
 use crate::{
     lex::token::Token,
-    parser::statement::ExternInclude,
+    parse::statement::ExternInclude,
     typecheck::{
-        environment::Environment,
         expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var},
-        func,
-        typ::{
-            typ::{
-                BuiltinType, EnumDef, EnumType, FunctionType, Mutability, StackState, Type,
-                VariantType,
-            },
+        types::{
+            typ::{BuiltinType, EnumType, FunctionType, Mutability, StackState, Type},
             type_id::{EnumId, StructId, TypeId},
         },
         typestore::{MemberAccess, TypeStore},
@@ -32,7 +23,6 @@ where
     typestore: &'a mut TypeStore<Token<'src>>,
     types: &'a Vec<TypeId>,
     fns: &'a [(Var, TypedFunction<'src>)],
-    env: &'a Environment,
     externs: &'a ProgramExternInfo<'src>,
     w: &'a mut W,
     ident_count: usize,
@@ -139,7 +129,7 @@ where
             Type::Builtin(_) => (),
             Type::Extern(_) => (),
             Type::Function(f) => {
-                if (!f.input.is_empty()) {
+                if !f.input.is_empty() {
                     writeln!(self.w, "struct {};", Self::format_function_input(*tid))?;
                 }
 
@@ -174,13 +164,13 @@ where
     fn format_c_compat_type(&self, tid: TypeId) -> String {
         match self.typestore.get(tid).unwrap() {
             Type::Builtin(b) => match b {
-                BuiltinType::U8 => format!("uint8_t"),
-                BuiltinType::U64 => format!("uint64_t"),
-                BuiltinType::Bool => format!("bool"),
-                BuiltinType::Char => format!("char"),
-                BuiltinType::CVarArgs => format!("..."),
+                BuiltinType::U8 => "uint8_t".to_string(),
+                BuiltinType::U64 => "uint64_t".to_string(),
+                BuiltinType::Bool => "bool".to_string(),
+                BuiltinType::Char => "char".to_string(),
+                BuiltinType::CVarArgs => "...".to_string(),
             },
-            Type::Function(function_type) => todo!(),
+            Type::Function(_) => todo!(),
             Type::Pointer(p) => {
                 let modifier = Self::format_mutability(p.mutability);
                 format!("{modifier}{}*", self.format_c_compat_type(p.tid))
@@ -220,7 +210,7 @@ where
         let out_ty = match output {
             StackState::Reachable(output) => match output.len() {
                 0 => String::from("void"),
-                1 => Self::format_c_compat_type(&self, output[0]),
+                1 => Self::format_c_compat_type(self, output[0]),
                 _ => unreachable!("Extern fns can't return more than 1 value"),
             },
             StackState::Unreachable => String::from("void"),
@@ -229,7 +219,7 @@ where
         writeln!(
             self.w,
             "extern {out_ty} {name}({});",
-            Self::format_c_compat_args(&self, &input)
+            Self::format_c_compat_args(self, &input)
         )?;
         Ok(())
     }
@@ -238,7 +228,7 @@ where
         writeln!(
             self.w,
             "static const {} {} = {name};",
-            Self::format_c_compat_type(&self, tid),
+            Self::format_c_compat_type(self, tid),
             Self::format_var(var),
         )?;
         Ok(())
@@ -308,7 +298,7 @@ where
     }
 
     fn declare_tid(&mut self, tid: TypeId) -> std::fmt::Result {
-        writeln!(self.w, "// {}", (*self.typestore).fmt(tid));
+        writeln!(self.w, "// {}", (*self.typestore).fmt(tid))?;
         match self.typestore.get(tid).unwrap().clone() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
             Type::Extern(e_tid) => {
@@ -364,7 +354,7 @@ where
                 for (tag, tid) in members.iter().enumerate() {
                     writeln!(self.w, "    {} _{tag};", Self::format_tid(*tid))?;
                 }
-                writeln!(self.w, "}} {};", Self::format_tid(tid));
+                writeln!(self.w, "}} {};", Self::format_tid(tid))?;
             }
             Type::Enum(e) => {
                 let eid = e.eid;
@@ -387,14 +377,14 @@ where
                     }
                 }
                 writeln!(self.w, "    }} value;")?;
-                writeln!(self.w, "}} {};", Self::format_tid(tid));
+                writeln!(self.w, "}} {};", Self::format_tid(tid))?;
             }
             Type::Tuple(inner) => {
                 writeln!(self.w, "typedef struct {} {{", Self::format_tuple_id(tid))?;
                 for (tag, tid) in inner.iter().enumerate() {
                     writeln!(self.w, "    {} _{tag};", Self::format_tid(*tid))?;
                 }
-                writeln!(self.w, "}} {};", Self::format_tid(tid));
+                writeln!(self.w, "}} {};", Self::format_tid(tid))?;
             }
             Type::Variant(v) => {
                 let parent_tid = self.typestore.intern(Type::Enum(EnumType {
@@ -415,9 +405,9 @@ where
                     "typedef {} {};",
                     Self::format_metatype_tid(),
                     Self::format_tid(tid)
-                );
+                )?;
             }
-            Type::Projection(projection) => todo!(),
+            Type::Projection(_) => todo!(),
         }
 
         Ok(())
@@ -484,7 +474,7 @@ where
         input: &[TypeId],
         stack: &mut Vec<(TypeId, usize)>,
     ) -> Result<Option<usize>, std::fmt::Error> {
-        if input.len() == 0 {
+        if input.is_empty() {
             return Ok(None);
         }
 
@@ -495,7 +485,7 @@ where
             Self::format_function_input(tid),
             Self::format_stack_ident(ident)
         )?;
-        for (idx, tid) in input.iter().enumerate().rev() {
+        for (idx, _) in input.iter().enumerate().rev() {
             let (_, ident) = stack.pop().unwrap();
             writeln!(
                 self.w,
@@ -564,7 +554,7 @@ where
 
         input
             .into_iter()
-            .zip(idents.into_iter())
+            .zip(idents)
             .rev()
             .fold(String::new(), |acc, (tid, ident)| {
                 if acc.is_empty() {
@@ -620,7 +610,7 @@ where
 
         let (output_prefix, output) = match &func.output {
             StackState::Unreachable => (String::new(), None),
-            StackState::Reachable(output) if output.len() == 0 => (String::new(), None),
+            StackState::Reachable(output) if output.is_empty() => (String::new(), None),
             StackState::Reachable(_) => {
                 let output = self.next_stack_ident();
                 (
@@ -654,7 +644,7 @@ where
         var: &Var,
         stack: &mut Vec<(TypeId, usize)>,
     ) -> std::fmt::Result {
-        if let Some((_, name, tid)) = self.externs.fns.iter().find(|(v, _, _)| (v == var)) {
+        if let Some((_, name, tid)) = self.externs.fns.iter().find(|(v, _, _)| v == var) {
             self.generate_extern_function_call(name, *tid, stack)
         } else {
             let tid = *self
@@ -767,7 +757,7 @@ where
                 enum_input,
                 &outvars,
                 enum_tid,
-                &case,
+                case,
                 first,
                 case_stack.clone(),
             )?;
@@ -854,7 +844,7 @@ where
         match &expr.expr {
             ExprKind::U8(n) => {
                 let FunctionType { input, output } = self.get_stack_effect(tid);
-                assert!(input.len() == 0);
+                assert!(input.is_empty());
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 assert!(output.len() == 1);
@@ -870,7 +860,7 @@ where
             }
             ExprKind::U64(n) => {
                 let FunctionType { input, output } = self.get_stack_effect(tid);
-                assert!(input.len() == 0);
+                assert!(input.is_empty());
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 assert!(output.len() == 1);
@@ -886,7 +876,7 @@ where
             }
             ExprKind::Bool(b) => {
                 let FunctionType { input, output } = self.get_stack_effect(tid);
-                assert!(input.len() == 0);
+                assert!(input.is_empty());
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 assert!(output.len() == 1);
@@ -904,7 +894,7 @@ where
                 let ident = self.next_stack_ident();
 
                 let FunctionType { input, output } = self.get_stack_effect(tid);
-                assert!(input.len() == 0);
+                assert!(input.is_empty());
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 assert!(output.len() == 1);
@@ -925,7 +915,7 @@ where
                 let ident = self.next_stack_ident();
 
                 let FunctionType { input, output } = self.get_stack_effect(tid);
-                assert!(input.len() == 0);
+                assert!(input.is_empty());
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 assert!(output.len() == 1);
@@ -941,7 +931,7 @@ where
             }
             ExprKind::Char(c) => {
                 let FunctionType { input, output } = self.get_stack_effect(tid);
-                assert!(input.len() == 0);
+                assert!(input.is_empty());
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 assert!(output.len() == 1);
@@ -956,7 +946,7 @@ where
                 )?;
             }
             ExprKind::Place(place) => match self.typestore.get(tid).unwrap() {
-                Type::Function(f) => {
+                Type::Function(_) => {
                     self.generate_function_call(&place.base, stack)?;
                 }
                 _ => {
@@ -968,7 +958,7 @@ where
                         Self::format_tid(tid),
                         Self::format_stack_ident(ident),
                         Self::format_place(place)
-                    );
+                    )?;
                 }
             },
             ExprKind::Projection(proj) => {
@@ -993,7 +983,7 @@ where
                     Self::format_projections(proj)
                 )?;
             }
-            ExprKind::Ref { place, mutability } => {
+            ExprKind::Ref { place, .. } => {
                 let ident = self.next_stack_ident();
                 writeln!(
                     self.w,
@@ -1006,7 +996,7 @@ where
                 stack.push((tid, ident));
             }
             ExprKind::Block(exprs) => {
-                let FunctionType { input, output } = self.get_stack_effect(tid);
+                let FunctionType { output, .. } = self.get_stack_effect(tid);
 
                 let mut idents = vec![];
                 if let StackState::Reachable(output) = &output {
@@ -1018,7 +1008,7 @@ where
                             "    {} {};",
                             Self::format_tid(*tid),
                             Self::format_stack_ident(ident)
-                        );
+                        )?;
                     }
                 }
 
@@ -1044,7 +1034,7 @@ where
             ExprKind::Tuple(exprs) => {
                 let FunctionType { input, output } = self.get_stack_effect(tid);
 
-                assert!(input.len() == 0);
+                assert!(input.is_empty());
 
                 let output_info = match output {
                     StackState::Reachable(output) => {
@@ -1055,9 +1045,9 @@ where
                             "    {} {};",
                             Self::format_tid(output[0]),
                             Self::format_stack_ident(output_ident)
-                        );
+                        )?;
 
-                        (Some((output[0], output_ident)))
+                        Some((output[0], output_ident))
                     }
                     StackState::Unreachable => None,
                 };
@@ -1089,7 +1079,7 @@ where
                 assert!(input.len() == vars.len());
                 assert!(output.is_reachable());
                 let output = output.reachable();
-                assert!(output.len() == 0);
+                assert!(output.is_empty());
                 assert!(vars.len() <= stack.len());
 
                 for (tid, var) in input.into_iter().zip(vars.iter()).rev() {
@@ -1106,15 +1096,15 @@ where
                 }
             }
             ExprKind::Call => {
-                let FunctionType { input, output } = self.get_stack_effect(tid);
-                assert!(input.len() >= 1);
+                let FunctionType { input, .. } = self.get_stack_effect(tid);
+                assert!(!input.is_empty());
 
                 let (tid, ident) = stack.pop().unwrap();
                 self.generate_haystack_function_call(tid, Self::format_stack_ident(ident), stack)?;
             }
             ExprKind::Type(_) => {
                 let FunctionType { input, output } = self.get_stack_effect(tid);
-                assert!(input.len() == 0);
+                assert!(input.is_empty());
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 assert!(output.len() == 1);
@@ -1262,7 +1252,7 @@ where
                             "        .tag = {},",
                             Self::format_enum_tag(variant.eid, parent_tid, variant.variant)
                         )?;
-                        if let Some(_) = input_tid {
+                        if input_tid.is_some() {
                             let (_, input_ident) = stack.pop().unwrap();
                             writeln!(
                                 self.w,
@@ -1306,7 +1296,7 @@ where
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 let (_, parent) = stack.pop().unwrap();
-                for (idx, tid) in output.into_iter().enumerate() {
+                for (idx, tid) in output.iter().enumerate() {
                     let ident = self.next_stack_ident();
                     stack.push((*tid, ident));
                     writeln!(
@@ -1342,7 +1332,7 @@ where
                     Self::format_tid(inner_tid),
                 )?;
             }
-            ExprKind::Match(match_expr) => self.generate_match_expr(tid, &match_expr, stack)?,
+            ExprKind::Match(match_expr) => self.generate_match_expr(tid, match_expr, stack)?,
             ExprKind::While { condition, body } => {
                 let mut fresh_stack = vec![];
                 for (tid, ident) in stack.iter() {
@@ -1353,7 +1343,7 @@ where
                         Self::format_tid(*tid),
                         Self::format_stack_ident(fresh_ident),
                         Self::format_stack_ident(*ident)
-                    );
+                    )?;
                     fresh_stack.push((*tid, fresh_ident));
                 }
 
@@ -1364,7 +1354,7 @@ where
                     self.generate_expr(expr, stack)?;
                 }
 
-                let (tid, ident) = stack.pop().unwrap();
+                let (_, ident) = stack.pop().unwrap();
 
                 writeln!(self.w, "    if (!{}) {{", Self::format_stack_ident(ident))?;
 
@@ -1389,14 +1379,14 @@ where
                 } = self.get_stack_effect(body.meta.1);
                 self.generate_back_assignment(&body_output, &fresh_stack, stack)?;
 
-                writeln!(self.w, "}}");
+                writeln!(self.w, "}}")?;
 
                 *stack = fresh_stack;
             }
             ExprKind::If(if_expr) => {
                 let FunctionType { input, output } = self.get_stack_effect(tid);
 
-                assert!(input.len() >= 1);
+                assert!(!input.is_empty());
 
                 let mut outvars = vec![];
                 if let StackState::Reachable(output) = &output {
@@ -1450,7 +1440,7 @@ where
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 assert!(output.len() == 1);
-                let (ptr_tid, ptr) = stack.pop().unwrap();
+                let (_, ptr) = stack.pop().unwrap();
 
                 let ident = self.next_stack_ident();
                 stack.push((output[0], ident));
@@ -1468,10 +1458,10 @@ where
                 assert!(input.len() == 2);
                 assert!(output.is_reachable());
                 let output = output.reachable();
-                assert!(output.len() == 0);
+                assert!(output.is_empty());
 
-                let (ptr_tid, ptr) = stack.pop().unwrap();
-                let (val_tid, val) = stack.pop().unwrap();
+                let (_, ptr) = stack.pop().unwrap();
+                let (_, val) = stack.pop().unwrap();
 
                 writeln!(
                     self.w,
@@ -1514,7 +1504,7 @@ where
         &mut self,
         tid: TypeId,
         output: &StackState,
-        stack: &mut Vec<(TypeId, usize)>,
+        stack: &mut [(TypeId, usize)],
     ) -> std::fmt::Result {
         if !output.is_reachable() {
             return Ok(());
@@ -1522,7 +1512,7 @@ where
 
         let output = output.reachable();
 
-        if output.len() == 0 {
+        if output.is_empty() {
             return Ok(());
         }
 
@@ -1569,7 +1559,7 @@ where
             unreachable!();
         };
         self.generate_return(tid, &output, &mut stack)?;
-        writeln!(self.w, "}}");
+        writeln!(self.w, "}}")?;
 
         Ok(())
     }
@@ -1604,7 +1594,7 @@ where
             Type::Enum(e) => typestore
                 .get_enum_variants(e.eid, e.args.clone())
                 .into_iter()
-                .filter_map(|maybe_tid| maybe_tid)
+                .flatten()
                 .collect(),
             Type::Tuple(tids) => tids.clone(),
             Type::Variant(v) => {
@@ -1616,12 +1606,12 @@ where
                 typestore
                     .get_enum_variants(v.eid, v.args.clone())
                     .into_iter()
-                    .filter_map(|maybe_tid| maybe_tid)
-                    .chain([parent_tid].into_iter())
+                    .flatten()
+                    .chain([parent_tid])
                     .collect()
             }
             Type::Type(tid) => vec![*tid],
-            Type::Projection(projection) => {
+            Type::Projection(_) => {
                 todo!()
             }
         }
@@ -1634,16 +1624,15 @@ where
         state: &mut HashMap<TypeId, VisitState>,
         tid: TypeId,
     ) -> Result<(), ()> {
-        match state.get(&tid) {
-            Some(s) => match s {
+        if let Some(s) = state.get(&tid) {
+            match s {
                 VisitState::Visited => return Ok(()),
                 VisitState::Visiting => {
                     // cycle detected
                     let e = ();
                     return Err(e);
                 }
-            },
-            None => (),
+            }
         };
 
         state.insert(tid, VisitState::Visiting);
@@ -1673,7 +1662,7 @@ where
         result
     }
 
-    pub fn generate_entry(&mut self, var: Var, tid: TypeId) -> std::fmt::Result {
+    pub fn generate_entry(&mut self, var: Var) -> std::fmt::Result {
         let argc = self.next_stack_ident();
         let argv = self.next_stack_ident();
 
@@ -1700,9 +1689,8 @@ where
     pub fn generate(
         w: &'a mut W,
         typestore: &'a mut TypeStore<Token<'src>>,
-        types: &'a Vec<TypeId>,
+        types: &'a [TypeId],
         fns: &'a [(Var, TypedFunction<'src>)],
-        env: &'a Environment,
         externs: &'a ProgramExternInfo<'src>,
         entry: (Var, TypeId),
     ) -> std::fmt::Result {
@@ -1724,7 +1712,6 @@ where
             typestore,
             types: &types,
             fns,
-            env,
             externs,
             w,
             ident_count: 0,
@@ -1736,14 +1723,14 @@ where
         gen.generate_extern_includes(&externs.includes)?;
         gen.declare_externs(&externs.fns, &externs.consts)?;
         gen.forward_declare_types()?;
-        writeln!(&mut gen.w);
+        writeln!(&mut gen.w)?;
         gen.declare_types()?;
-        writeln!(&mut gen.w);
+        writeln!(&mut gen.w)?;
         gen.forward_declare_functions()?;
-        writeln!(&mut gen.w);
+        writeln!(&mut gen.w)?;
         gen.declare_functions()?;
-        writeln!(&mut gen.w);
-        gen.generate_entry(entry.0, entry.1)?;
+        writeln!(&mut gen.w)?;
+        gen.generate_entry(entry.0)?;
 
         Ok(())
     }

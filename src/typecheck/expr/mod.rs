@@ -1,19 +1,16 @@
-use std::{collections::HashMap, vec};
+use std::vec;
 
 use crate::typecheck::{
-    typ::{
-        typ::{BuiltinType, Mutability},
-        type_id::TypeId,
-    },
+    types::{typ::Mutability, type_id::TypeId},
     typestore::MemberAccess,
 };
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Var(pub usize);
 
-impl Into<Vec<Var>> for Var {
-    fn into(self) -> Vec<Var> {
-        vec![self]
+impl From<Var> for Vec<Var> {
+    fn from(val: Var) -> Self {
+        vec![val]
     }
 }
 
@@ -50,7 +47,7 @@ impl<'src, Meta> MatchExpr<'src, Meta> {
     {
         Self {
             cases: cases.into(),
-            finally: finally.map(|e| Box::new(e)),
+            finally: finally.map(Box::new),
         }
     }
 }
@@ -71,15 +68,6 @@ pub enum PlaceProjection<'src> {
 pub struct Place<'src> {
     pub base: Var,
     pub projections: Vec<PlaceProjection<'src>>,
-}
-
-impl<'src> Place<'src> {
-    pub fn ident(var: Var) -> Self {
-        Self {
-            base: var,
-            projections: vec![],
-        }
-    }
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -179,7 +167,7 @@ impl<'src, Meta> Expr<'src, Meta> {
                 base: var,
                 projections: projections
                     .into_iter()
-                    .map(|name| PlaceProjection::Named(name))
+                    .map(PlaceProjection::Named)
                     .collect(),
             }),
             meta,
@@ -191,19 +179,9 @@ impl<'src, Meta> Expr<'src, Meta> {
             expr: ExprKind::Projection(
                 projections
                     .iter()
-                    .map(|name| PlaceProjection::Named(*name))
+                    .map(|name| PlaceProjection::Named(name))
                     .collect(),
             ),
-            meta,
-        }
-    }
-
-    pub fn ident(var: Var, meta: Meta) -> Expr<'src, Meta> {
-        Expr {
-            expr: ExprKind::Place(Place {
-                base: var,
-                projections: vec![],
-            }),
             meta,
         }
     }
@@ -373,7 +351,7 @@ impl<'src, Meta> Expr<'src, Meta> {
                 then: Box::new(then),
                 otherwise: Box::new(otherwise),
             }),
-            meta: meta,
+            meta,
         }
     }
 
@@ -458,8 +436,8 @@ impl<'src, Meta> Expr<'src, Meta> {
     }
 }
 
-impl<'src, Meta> Into<Vec<Expr<'src, Meta>>> for Expr<'src, Meta> {
-    fn into(self) -> Vec<Expr<'src, Meta>> {
-        vec![self]
+impl<'src, Meta> From<Expr<'src, Meta>> for Vec<Expr<'src, Meta>> {
+    fn from(val: Expr<'src, Meta>) -> Self {
+        vec![val]
     }
 }

@@ -9,7 +9,7 @@ where
     parents: Vec<(K, Option<V>)>,
 }
 
-impl<'a, K, V> UnificationTable<K, V>
+impl<K, V> UnificationTable<K, V>
 where
     K: PartialEq + From<usize> + Into<usize> + Copy,
     V: Clone + PartialEq,
@@ -40,7 +40,7 @@ where
     }
 
     pub fn find_key(&self, k: K) -> K {
-        let root = self.parents[k.into()].0.clone();
+        let root = self.parents[k.into()].0;
         if root != k {
             self.find_key(root)
         } else {
@@ -58,6 +58,7 @@ where
         &mut self.parents[root.into()].1
     }
 
+    #[allow(unused)]
     fn unify(&mut self, a: K, b: K) {
         let b = self.find_key(b);
         self.parents[b.into()].0 = self.find_key(a);

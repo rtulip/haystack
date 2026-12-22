@@ -1,17 +1,15 @@
 use std::{
     assert_eq,
-    collections::{HashMap, HashSet},
-    dbg, eprintln,
-    fmt::Pointer,
+    collections::{hash_map::Entry, HashMap, HashSet},
     format, todo, unreachable, vec,
 };
 
-use typ::type_id::ExternTypeId;
+use types::type_id::ExternTypeId;
 
 use crate::{
     error::HayError,
     lex::token::{Intrinsic, Literal, Token},
-    parser::{
+    parse::{
         argument::Argument,
         expr::{ParseExpr, ParseExprKind},
         signature::Signature,
@@ -31,7 +29,7 @@ use crate::{
             Expr, ExprKind, IfExpr, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var,
         },
         func::Function,
-        typ::{
+        types::{
             typ::{
                 BuiltinType, EnumDef, EnumType, FunctionType, Mutability, Projection, StackState,
                 StructDef, Type,
@@ -50,7 +48,7 @@ pub mod constraint;
 pub mod environment;
 pub mod expr;
 pub mod func;
-pub mod typ;
+pub mod types;
 pub mod typestore;
 pub mod union_find;
 
@@ -71,7 +69,9 @@ struct TypeInfo<'src> {
 }
 
 struct VarInfo<'src> {
+    #[allow(unused)]
     name: &'src str,
+    #[allow(unused)]
     token: Token<'src>,
 }
 
@@ -192,7 +192,7 @@ impl<'src> InterfaceInfo<'src> {
         self.associated_types
             .iter()
             .enumerate()
-            .find(|(idx, ty_name)| ty == **ty_name)
+            .find(|(_, ty_name)| ty == **ty_name)
             .map(|(idx, _)| (self.cid, idx))
     }
 }
@@ -376,6 +376,25 @@ pub struct ProgramExternInfo<'src> {
     pub consts: Vec<(Var, &'src str, TypeId)>,
 }
 
+pub struct GenericWorld<'src> {
+    pub world: TypedWorld<'src>,
+    pub typestore: TypeStore<Token<'src>>,
+    pub env: Environment,
+    pub extern_info: ProgramExternInfo<'src>,
+    pub entry: Option<Var>,
+}
+
+pub struct TypeCheckInterfaceInfo<'src> {
+    pub cid: TypeClassId,
+    pub tc_impl: TypedInterfaceImpl,
+    pub impls: Vec<(Var, TypedFunction<'src>)>,
+}
+
+pub struct TypeCheckInterfaceDefInfo<'src> {
+    pub cid: TypeClassId,
+    pub impls: Vec<(Var, Option<TypedFunction<'src>>)>,
+}
+
 impl<'src> TypeCheck<'src> {
     fn insert_var(&mut self, token: &Token<'src>, scoping: Scoping) -> Result<Var, HayError> {
         let insert_fn = match scoping {
@@ -384,7 +403,7 @@ impl<'src> TypeCheck<'src> {
         };
 
         let var = self.env.fresh_var();
-        if let Some((var, tok)) = insert_fn(&mut self.scope, token.lexeme, var, token.clone()) {
+        if let Some((_, tok)) = insert_fn(&mut self.scope, token.lexeme, var, token.clone()) {
             return Err(HayError::new(
                 format!("`{}` already defined", token.lexeme),
                 token.loc.clone(),
@@ -415,7 +434,7 @@ impl<'src> TypeCheck<'src> {
     ) -> Result<TypeVar, HayError> {
         let tid = self.typestore.intern(Type::TypeVar(tyvar));
 
-        if let Some((tid, tok)) = self
+        if let Some((_, tok)) = self
             .scope
             .insert_tid(token.lexeme.into(), tid, token.clone())
         {
@@ -465,7 +484,7 @@ impl<'src> TypeCheck<'src> {
             .metatype(&self.env, inner_tid, None, &ident.base)
             .map_err(|_| todo!())?;
 
-        return Ok(tid);
+        Ok(tid)
     }
 
     fn get_paramatarized_ident_tid(
@@ -489,7 +508,7 @@ impl<'src> TypeCheck<'src> {
             params.push(self.get_tid(param)?);
         }
 
-        if params.len() == 0 {
+        if params.is_empty() {
             Ok(base_tid)
         } else {
             self.typestore
@@ -553,7 +572,7 @@ impl<'src> TypeCheck<'src> {
     }
 
     fn get_projection_tid(&mut self, path: &ParseTypePath<'src>) -> Result<TypeId, HayError> {
-        if (path.path.len() != 2) {
+        if path.path.len() != 2 {
             todo!()
         }
 
@@ -565,7 +584,7 @@ impl<'src> TypeCheck<'src> {
         }
         let Some((cid, idx)) = self
             .scope
-            .get_cid(&interface.base.lexeme)
+            .get_cid(interface.base.lexeme)
             .unwrap()
             .get_projection_info(associated_type.base.lexeme)
         else {
@@ -588,8 +607,8 @@ impl<'src> TypeCheck<'src> {
     fn get_type_path_tid(&mut self, path: &ParseTypePath<'src>) -> Result<TypeId, HayError> {
         assert!(path.path.len() >= 2);
 
-        if self.scope.get_cid(&path.path[0].base.lexeme).is_some() {
-            return self.get_projection_tid(&path);
+        if self.scope.get_cid(path.path[0].base.lexeme).is_some() {
+            return self.get_projection_tid(path);
         }
 
         let mut tid = self.get_paramatarized_ident_tid(&path.path[0])?;
@@ -638,7 +657,7 @@ impl<'src> TypeCheck<'src> {
                     Some(tys) => {
                         let mut output = vec![];
                         for ty in tys {
-                            output.push(self.get_tid(&ty)?);
+                            output.push(self.get_tid(ty)?);
                         }
 
                         StackState::Reachable(output)
@@ -702,7 +721,7 @@ impl<'src> TypeCheck<'src> {
             ParseExprKind::Projection(proj) => Ok(Expr::projection(proj, expr.token.clone())),
             ParseExprKind::Literal(literal) => match literal {
                 Literal::Bool(b) => Ok(Expr::bool(*b, expr.token.clone())),
-                Literal::Char(c) => Ok(Expr::char(*c, expr.token.clone())),
+                Literal::Char(c) => Ok(Expr::char(c, expr.token.clone())),
                 Literal::String(s) => Ok(Expr::string(s, expr.token.clone())),
                 Literal::CString(s) => Ok(Expr::cstring(s, expr.token.clone())),
                 Literal::U8(n) => Ok(Expr::u8(*n, expr.token.clone())),
@@ -825,7 +844,7 @@ impl<'src> TypeCheck<'src> {
                     projections: place
                         .projections
                         .iter()
-                        .map(|name| PlaceProjection::Named(*name))
+                        .map(|name| PlaceProjection::Named(name))
                         .collect(),
                 };
 
@@ -893,7 +912,7 @@ impl<'src> TypeCheck<'src> {
                 }
 
                 let finally = match &m.finally {
-                    Some(expr) => Some(self.lower_expr(&expr)?),
+                    Some(expr) => Some(self.lower_expr(expr)?),
                     None => None,
                 };
 
@@ -929,7 +948,7 @@ impl<'src> TypeCheck<'src> {
 
         let mut s = self.format_tid(tid);
 
-        if args.len() > 0 {
+        if !args.is_empty() {
             s = format!("{s}{}", self.format_stack(&args, '<', '>'))
         }
 
@@ -1028,7 +1047,7 @@ impl<'src> TypeCheck<'src> {
         }
     }
 
-    fn format_stack(&mut self, stack: &Vec<TypeId>, open: char, close: char) -> String {
+    fn format_stack(&mut self, stack: &[TypeId], open: char, close: char) -> String {
         if stack.is_empty() {
             format!("{open}{close}")
         } else if stack.len() == 1 {
@@ -1094,7 +1113,7 @@ impl<'src> TypeCheck<'src> {
                 let found = self.format_stack(&found, '[', ']');
 
                 HayError::new(
-                    format!("Wrong number of elements left on the stack at end of function",),
+                    "Wrong number of elements left on the stack at end of function",
                     e.meta.loc.clone(),
                 )
                 .with_hint(format!("Expected: {expected}"))
@@ -1113,38 +1132,26 @@ impl<'src> TypeCheck<'src> {
                 let expected_ty = self.format_tid(expected_tid);
                 let incompatible_ty = self.format_tid(found_tid);
 
-                HayError::new(
-                    format!("Incompatible Stacks at end of function"),
-                    e.meta.loc.clone(),
-                )
-                .with_hint(format!("Expected: {expected}"))
-                .with_hint(format!("Found   : {found}"))
-                .with_hint(format!(
-                    "Type `{}` is incompatible with `{}`",
-                    expected_ty, incompatible_ty
-                ))
+                HayError::new("Incompatible Stacks at end of function", e.meta.loc.clone())
+                    .with_hint(format!("Expected: {expected}"))
+                    .with_hint(format!("Found   : {found}"))
+                    .with_hint(format!(
+                        "Type `{}` is incompatible with `{}`",
+                        expected_ty, incompatible_ty
+                    ))
             }
             (
                 ConstraintOrigin::OutputSubtyping { expected, found },
-                InferenceErrorKind::TypesIncompatible {
-                    expected: expected_tid,
-                    found: found_tid,
-                },
+                InferenceErrorKind::TypesIncompatible { .. },
             ) if expected.len() != found.len() => {
                 let diff = (expected.len() as isize) - (found.len() as isize);
 
                 let expected = self.format_stack(&expected, '[', ']');
                 let found = self.format_stack(&found, '[', ']');
 
-                let expected_ty = self.format_tid(expected_tid);
-                let incompatible_ty = self.format_tid(found_tid);
-
-                let e = HayError::new(
-                    format!("Incompatible Stacks at end of function"),
-                    e.meta.loc.clone(),
-                )
-                .with_hint(format!("Expected: {expected}"))
-                .with_hint(format!("Found   : {found}"));
+                let e = HayError::new("Incompatible Stacks at end of function", e.meta.loc.clone())
+                    .with_hint(format!("Expected: {expected}"))
+                    .with_hint(format!("Found   : {found}"));
 
                 if diff > 0 {
                     e.with_hint(format!(
@@ -1195,19 +1202,7 @@ impl<'src> TypeCheck<'src> {
                 .with_hint("Overlapping implementations cannot override default functions")
             }
             (
-                ConstraintOrigin::ImplsMustMatch,
-                InferenceErrorKind::TypesIncompatible { expected, found },
-            ) => HayError::new(
-                format!("Incompatible function signature for `{}`", e.meta.lexeme),
-                e.meta.loc,
-            )
-            .with_hint(format!("Expected: {}", self.format_tid(expected)))
-            .with_hint(format!("Found   : {}", self.format_tid(found))),
-            (
-                ConstraintOrigin::Branching {
-                    fresh_stack,
-                    stacks,
-                },
+                ConstraintOrigin::Branching { stacks, .. },
                 InferenceErrorKind::TypesIncompatible { expected, found },
             ) => {
                 let mut e = HayError::new("Branches must produce similar stacks.", e.meta.loc);
@@ -1228,7 +1223,7 @@ impl<'src> TypeCheck<'src> {
             }
             (
                 ConstraintOrigin::FunctionCall { input, expected },
-                InferenceErrorKind::TypeParameterConstrained { var, tid },
+                InferenceErrorKind::TypeParameterConstrained { var, .. },
             ) => {
                 let var = self.typestore.intern(Type::TypeVar(var));
 
@@ -1247,7 +1242,7 @@ impl<'src> TypeCheck<'src> {
                 .with_hint(format!("Found   : {}", self.format_stack(&input, '[', ']')))
             }
             (
-                ConstraintOrigin::FunctionCall { input, expected },
+                ConstraintOrigin::FunctionCall { .. },
                 InferenceErrorKind::PredicateNotMet { cid, args },
             ) => HayError::new(
                 format!(
@@ -1296,7 +1291,7 @@ impl<'src> TypeCheck<'src> {
             ),
             (
                 ConstraintOrigin::OutputUnreachable,
-                InferenceErrorKind::UnreachableStateReached { stack },
+                InferenceErrorKind::UnreachableStateReached { .. },
             ) => HayError::new(
                 format!(
                     "Reached end of function `{}` which shouldn't return",
@@ -1304,13 +1299,7 @@ impl<'src> TypeCheck<'src> {
                 ),
                 e.meta.loc.clone(),
             ),
-            (
-                ConstraintOrigin::Branching {
-                    fresh_stack,
-                    stacks,
-                },
-                InferenceErrorKind::JoinArity,
-            ) => {
+            (ConstraintOrigin::Branching { stacks, .. }, InferenceErrorKind::JoinArity) => {
                 let mut e = HayError::new("Branches must produce similar stacks.", e.meta.loc);
                 e = e.with_hint("Stack arity doesn't match");
                 for (i, stack) in stacks.into_iter().enumerate() {
@@ -1364,7 +1353,7 @@ impl<'src> TypeCheck<'src> {
             Some(outputs) => {
                 let mut output = vec![];
                 for ty in outputs {
-                    let tid = self.get_tid(&ty)?;
+                    let tid = self.get_tid(ty)?;
                     output.push(tid);
                 }
                 StackState::Reachable(output)
@@ -1374,7 +1363,7 @@ impl<'src> TypeCheck<'src> {
 
         let tid = self.typestore.function(FunctionType {
             input: input.clone(),
-            output: output,
+            output,
         });
 
         Ok(Scheme::new(params, tid, predicates))
@@ -1394,7 +1383,7 @@ impl<'src> TypeCheck<'src> {
             &predicates,
         )?;
         self.scope.end_scope();
-        if let Some(_) = self.env.bind_scheme(var, scheme) {
+        if self.env.bind_scheme(var, scheme).is_some() {
             todo!("repeat binding of scheme")
         }
 
@@ -1417,13 +1406,13 @@ impl<'src> TypeCheck<'src> {
             &params,
             &func.signature.input,
             &func.signature.output,
-            &[predicate.clone()],
+            std::slice::from_ref(predicate),
         )?;
 
         parent_vars.extend(scheme.vars);
         scheme.vars = parent_vars;
         self.scope.end_scope();
-        if let Some(_) = self.env.bind_scheme(var, scheme) {
+        if self.env.bind_scheme(var, scheme).is_some() {
             todo!("repeat binding of scheme")
         }
 
@@ -1444,7 +1433,7 @@ impl<'src> TypeCheck<'src> {
             }
         }
 
-        let body = self.lower_expr(&expr)?;
+        let body = self.lower_expr(expr)?;
         let expr = Expr::block([Expr::bind(binds, token.clone()), body], token.clone());
 
         Ok(expr)
@@ -1485,18 +1474,18 @@ impl<'src> TypeCheck<'src> {
         func: &FunctionDefinition<'src>,
     ) -> Result<(Var, TypedFunction<'src>), HayError> {
         self.scope.new_scope();
-        let vars = self.bindings.get(&func.name).cloned().unwrap();
+        self.bindings.get(&func.name).cloned().unwrap();
 
-        let params = self.rebind_params(&func.name, &func.params)?;
+        self.rebind_params(&func.name, &func.params)?;
 
         let expr = self.desugar_bindings(&func.name, &func.signature.input, &func.expr)?;
         let f = self
-            .create_function(&func.name.lexeme, expr)
+            .create_function(func.name.lexeme, expr)
             .type_check(&mut self.typestore, &self.env, &self.scope)
             .map_err(|e| self.map_inference_err(e))?;
         self.scope.end_scope();
 
-        let (var, _) = self.scope.get_var(&func.name.lexeme).unwrap();
+        let (var, _) = self.scope.get_var(func.name.lexeme).unwrap();
 
         Ok((var, f))
     }
@@ -1536,32 +1525,37 @@ impl<'src> TypeCheck<'src> {
         self.scope.end_scope();
 
         // Add the struct to the global scope.
-        if let Some(_) = self
+        if self
             .scope
             .insert_tid(s.name.lexeme.into(), tid, s.name.clone())
+            .is_some()
         {
             todo!("Error type already defined")
         }
-        if let Some(_) = self.symbols.insert_tid(
-            tid,
-            TypeInfo {
-                name: s.name.lexeme.into(),
-                token: Some(s.name.clone()),
-            },
-        ) {
+        if self
+            .symbols
+            .insert_tid(
+                tid,
+                TypeInfo {
+                    name: s.name.lexeme.into(),
+                    token: Some(s.name.clone()),
+                },
+            )
+            .is_some()
+        {
             todo!()
         }
 
         for (i, (_, ident)) in s.members.iter().enumerate() {
-            if let Some(_) = self.scope.insert_member(sid, ident.lexeme, i) {
+            if self.scope.insert_member(sid, ident.lexeme, i).is_some() {
                 todo!("Duplicate member idents")
             }
-            if let Some(_) = self.symbols.insert_member(sid, i, ident.clone()) {
+            if self.symbols.insert_member(sid, i, ident.clone()).is_some() {
                 todo!("Duplicate member idents")
             }
         }
 
-        if let Some(_) = self.symbols.insert_struct(sid, s.name.clone()) {
+        if self.symbols.insert_struct(sid, s.name.clone()).is_some() {
             todo!()
         }
 
@@ -1590,28 +1584,33 @@ impl<'src> TypeCheck<'src> {
         self.scope.end_scope();
 
         // Add the struct to the global scope.
-        if let Some(_) = self
+        if self
             .scope
             .insert_tid(e.name.lexeme.into(), tid, e.name.clone())
+            .is_some()
         {
             todo!("Error type already defined")
         }
 
-        if let Some(_) = self.symbols.insert_tid(
-            tid,
-            TypeInfo {
-                name: e.name.lexeme.into(),
-                token: Some(e.name.clone()),
-            },
-        ) {
+        if self
+            .symbols
+            .insert_tid(
+                tid,
+                TypeInfo {
+                    name: e.name.lexeme.into(),
+                    token: Some(e.name.clone()),
+                },
+            )
+            .is_some()
+        {
             todo!()
         }
 
         for (i, (_, ident)) in e.variants.iter().enumerate() {
-            if let Some(_) = self.scope.insert_variant(eid, ident.lexeme, i) {
+            if self.scope.insert_variant(eid, ident.lexeme, i).is_some() {
                 todo!("Duplicate variant idents")
             }
-            if let Some(_) = self.symbols.insert_variant(eid, i, ident.clone()) {
+            if self.symbols.insert_variant(eid, i, ident.clone()).is_some() {
                 todo!("Duplicate variant idents")
             }
         }
@@ -1635,7 +1634,7 @@ impl<'src> TypeCheck<'src> {
             vars: vars.clone(),
             associated_types_count: iface.associated_types.len(),
             coherence: if iface.funcs.iter().all(|f| f.expr.is_some())
-                && iface.associated_types.len() == 0
+                && iface.associated_types.is_empty()
             {
                 Coherence::Overlapping
             } else {
@@ -1650,19 +1649,23 @@ impl<'src> TypeCheck<'src> {
         &mut self,
         associated_types: &[Token<'src>],
         cid: TypeClassId,
-        var_tids: &Vec<TypeId>,
+        var_tids: &[TypeId],
     ) -> Vec<&'src str> {
         let mut type_names = vec![];
         for (idx, name) in associated_types.iter().enumerate() {
             type_names.push(name.lexeme);
             let p = Projection {
                 cid,
-                args: var_tids.clone(),
+                args: var_tids.to_vec(),
                 idx,
             };
 
             let tid = self.typestore.intern(Type::Projection(p));
-            if let Some(_) = self.scope.insert_tid(name.lexeme.into(), tid, name.clone()) {
+            if self
+                .scope
+                .insert_tid(name.lexeme.into(), tid, name.clone())
+                .is_some()
+            {
                 todo!("")
             }
         }
@@ -1678,7 +1681,7 @@ impl<'src> TypeCheck<'src> {
         let mut fn_lookup = InterfaceFnsLookup::new();
         for func in funcs {
             self.scope.new_scope();
-            self.rebind_params(&func.name, &func.params);
+            self.rebind_params(&func.name, &func.params)?;
             let tid = self.get_function_tid(&func.signature)?;
             if fn_lookup
                 .insert(
@@ -1723,14 +1726,18 @@ impl<'src> TypeCheck<'src> {
 
         self.scope.end_scope();
 
-        if let Some(_) = self.scope.insert_cid(
-            iface.name.lexeme,
-            InterfaceInfo {
-                cid,
-                fns: fn_lookup,
-                associated_types,
-            },
-        ) {
+        if self
+            .scope
+            .insert_cid(
+                iface.name.lexeme,
+                InterfaceInfo {
+                    cid,
+                    fns: fn_lookup,
+                    associated_types,
+                },
+            )
+            .is_some()
+        {
             todo!("error interface of this name already exists")
         }
 
@@ -1740,8 +1747,8 @@ impl<'src> TypeCheck<'src> {
     fn type_check_interface_def(
         &mut self,
         iface: &InterfaceDefinition<'src>,
-    ) -> Result<(Vec<(Var, Option<TypedFunction<'src>>)>, TypeClassId), HayError> {
-        let mut iface_info = self.scope.get_cid(&iface.name.lexeme).cloned().unwrap();
+    ) -> Result<TypeCheckInterfaceDefInfo<'src>, HayError> {
+        let mut iface_info = self.scope.get_cid(iface.name.lexeme).cloned().unwrap();
 
         self.scope.new_scope();
         let parent_params = self.rebind_params(&iface.name, &iface.params)?;
@@ -1752,12 +1759,8 @@ impl<'src> TypeCheck<'src> {
             self.scope.new_scope();
 
             let mut params = self.rebind_params(&func.name, &func.params)?;
-            params = parent_params
-                .clone()
-                .into_iter()
-                .chain(params.into_iter())
-                .collect();
-            let (var, _) = self.scope.get_var(&func.name.lexeme).unwrap();
+            params = parent_params.clone().into_iter().chain(params).collect();
+            let (var, _) = self.scope.get_var(func.name.lexeme).unwrap();
             if let Some(expr) = &func.expr {
                 let predicates = self.env.get_var(&var).unwrap().predicates.clone();
                 let (expr, typed_func) = self.type_check_function(
@@ -1765,7 +1768,7 @@ impl<'src> TypeCheck<'src> {
                     &func.signature,
                     &params,
                     &predicates,
-                    &expr,
+                    expr,
                 )?;
 
                 iface_info.fns.get_mut(&func.name.lexeme).unwrap().body = Some(expr);
@@ -1779,9 +1782,12 @@ impl<'src> TypeCheck<'src> {
         }
         self.scope.end_scope();
         let cid = iface_info.cid;
-        self.scope.insert_cid(&iface.name.lexeme, iface_info);
+        self.scope.insert_cid(iface.name.lexeme, iface_info);
 
-        Ok((default_impls, cid))
+        Ok(TypeCheckInterfaceDefInfo {
+            cid,
+            impls: default_impls,
+        })
     }
 
     fn create_predicate(&mut self, ty: &ParseType<'src>) -> Result<TypePredicate, HayError> {
@@ -1792,7 +1798,7 @@ impl<'src> TypeCheck<'src> {
                     args.push(self.get_tid(ty)?)
                 }
 
-                let Some(iface_info) = self.scope.get_cid(&ident.base.lexeme) else {
+                let Some(iface_info) = self.scope.get_cid(ident.base.lexeme) else {
                     todo!("Not an interface");
                 };
 
@@ -1841,7 +1847,7 @@ impl<'src> TypeCheck<'src> {
             }
         }
 
-        let coherence = if iface_impl.impls.is_empty() && associated_types.len() == 0 {
+        let coherence = if iface_impl.impls.is_empty() && associated_types.is_empty() {
             Coherence::Overlapping
         } else {
             Coherence::Unique
@@ -1863,7 +1869,7 @@ impl<'src> TypeCheck<'src> {
         &mut self,
         iface_impl: &ParseInterfaceImpl<'src>,
     ) -> Result<(), HayError> {
-        let Some(mut info) = self.scope.get_cid(iface_impl.name.lexeme).cloned() else {
+        let Some(info) = self.scope.get_cid(iface_impl.name.lexeme).cloned() else {
             todo!()
         };
 
@@ -1891,11 +1897,11 @@ impl<'src> TypeCheck<'src> {
         predicates: &[TypePredicate],
         expr: &ParseExpr<'src>,
     ) -> Result<(Expr<'src, Token<'src>>, TypedFunction<'src>), HayError> {
-        let tid = self.get_function_tid(&signature)?;
+        let tid = self.get_function_tid(signature)?;
         let Type::Function(f) = self.typestore.get(tid).unwrap().clone() else {
             unreachable!();
         };
-        let expr = self.desugar_bindings(&name, &signature.input, &expr)?;
+        let expr = self.desugar_bindings(name, &signature.input, expr)?;
 
         let f = Function::new(f.input, f.output, params, predicates, expr.clone())
             .type_check(&mut self.typestore, &self.env, &self.scope)
@@ -1909,19 +1915,19 @@ impl<'src> TypeCheck<'src> {
         name: &'src str,
         args: Vec<TypeId>,
     ) -> Result<HashMap<TypeVar, TypeId>, HayError> {
-        let Some((var, origin)) = self.scope.get_var(&name) else {
+        let Some((var, _origin)) = self.scope.get_var(name) else {
             todo!()
         };
         let Some(scheme) = self.env.get_var(&var) else {
             todo!()
         };
 
-        if (scheme.vars.len() != args.len()) {
+        if scheme.vars.len() != args.len() {
             todo!()
         }
 
         Ok(HashMap::from_iter(
-            scheme.vars.clone().into_iter().zip(args.into_iter()),
+            scheme.vars.clone().into_iter().zip(args),
         ))
     }
 
@@ -1933,20 +1939,20 @@ impl<'src> TypeCheck<'src> {
         replacements: &HashMap<TypeVar, TypeId>,
         predicates: &[TypePredicate],
     ) -> Result<(), HayError> {
-        let (mut env, _) = self
+        let (env, _) = self
             .env
             .assume_predicates(&mut self.typestore, predicates, token)
             .map_err(|e| self.map_inference_err(e))?;
 
-        let expected_tid = self.typestore.replace(expected_tid, &replacements);
+        let expected_tid = self.typestore.replace(expected_tid, replacements);
         let expected_tid = self
             .typestore
-            .normalize_ty(&mut env, expected_tid, token)
+            .normalize_ty(&env, expected_tid, token)
             .map_err(|_| todo!())?
             .1;
         let tid = self
             .typestore
-            .normalize_ty(&mut env, tid, token)
+            .normalize_ty(&env, tid, token)
             .map_err(|_| todo!())?
             .1;
 
@@ -1960,7 +1966,6 @@ impl<'src> TypeCheck<'src> {
             )
             .with_hint(format!("Expected: {}", self.format_tid(expected_tid)))
             .with_hint(format!("Found   : {}", self.format_tid(tid))));
-            todo!()
         }
 
         Ok(())
@@ -1969,19 +1974,8 @@ impl<'src> TypeCheck<'src> {
     fn type_check_interface_impl(
         &mut self,
         iface_impl: &ParseInterfaceImpl<'src>,
-    ) -> Result<
-        (
-            TypeClassId,
-            TypedInterfaceImpl,
-            Vec<(Var, TypedFunction<'src>)>,
-        ),
-        HayError,
-    > {
-        let info: InterfaceInfo<'_> = self
-            .scope
-            .get_cid(&iface_impl.name.lexeme)
-            .cloned()
-            .unwrap();
+    ) -> Result<TypeCheckInterfaceInfo<'src>, HayError> {
+        let info: InterfaceInfo<'_> = self.scope.get_cid(iface_impl.name.lexeme).cloned().unwrap();
 
         self.scope.new_scope();
         let parent_params = self.rebind_params(&iface_impl.name, &iface_impl.params)?;
@@ -1998,16 +1992,12 @@ impl<'src> TypeCheck<'src> {
         for (name, fn_info) in info.fns {
             self.scope.new_scope();
 
-            let mut params = self.add_params_to_scope(&fn_info.params, &fn_info.token)?;
+            self.add_params_to_scope(&fn_info.params, &fn_info.token)?;
             let mut args = vec![];
             for ty in &fn_info.params {
                 args.push(self.get_tid(ty)?);
             }
-            let args = parent_args
-                .clone()
-                .into_iter()
-                .chain(args.into_iter())
-                .collect();
+            let args = parent_args.clone().into_iter().chain(args).collect();
 
             let replacements = self.create_interface_replacements(name, args)?;
             let tid = self.typestore.replace(fn_info.tid, &replacements);
@@ -2021,7 +2011,7 @@ impl<'src> TypeCheck<'src> {
                     predicates: parent_predicates
                         .clone()
                         .into_iter()
-                        .chain(fn_info.predicates.into_iter())
+                        .chain(fn_info.predicates)
                         .collect(),
                     body: fn_info.body,
                 },
@@ -2039,14 +2029,10 @@ impl<'src> TypeCheck<'src> {
             for ty in &fn_impl.params {
                 args.push(self.get_tid(ty)?);
             }
-            let args = parent_args
-                .clone()
-                .into_iter()
-                .chain(args.into_iter())
-                .collect();
-            let replacements = self.create_interface_replacements(&fn_impl.name.lexeme, args)?;
+            let args = parent_args.clone().into_iter().chain(args).collect();
+            let replacements = self.create_interface_replacements(fn_impl.name.lexeme, args)?;
             let tid = self.get_function_tid(&fn_impl.signature)?;
-            let Some((var, _)) = self.scope.get_var(&fn_impl.name.lexeme) else {
+            let Some((var, _)) = self.scope.get_var(fn_impl.name.lexeme) else {
                 todo!()
             };
 
@@ -2112,11 +2098,7 @@ impl<'src> TypeCheck<'src> {
             self.scope.new_scope();
             let mut params = self.rebind_params(&fn_info.token, &fn_info.params)?;
 
-            params = parent_params
-                .clone()
-                .into_iter()
-                .chain(params.into_iter())
-                .collect();
+            params = parent_params.clone().into_iter().chain(params).collect();
 
             let Type::Function(f) = self.typestore.get(fn_info.tid).unwrap().clone() else {
                 unreachable!();
@@ -2150,7 +2132,11 @@ impl<'src> TypeCheck<'src> {
         //     .iter_mut()
         //     .for_each(|(_, expr)| expr.expr.map_vars(&typed_impl.fn_map));
 
-        Ok((info.cid, typed_impl, typed_functions))
+        Ok(TypeCheckInterfaceInfo {
+            cid: info.cid,
+            tc_impl: typed_impl,
+            impls: typed_functions,
+        })
     }
 
     fn bind_function_declaration(
@@ -2183,23 +2169,28 @@ impl<'src> TypeCheck<'src> {
         let (tid, etid) = self.typestore.add_extern();
 
         // Add the struct to the global scope.
-        if let Some(_) = self
+        if self
             .scope
             .insert_tid(ty.name.lexeme.into(), tid, ty.name.clone())
+            .is_some()
         {
             todo!("Error type already defined")
         }
-        if let Some(_) = self.symbols.insert_tid(
-            tid,
-            TypeInfo {
-                name: ty.name.lexeme.into(),
-                token: Some(ty.name.clone()),
-            },
-        ) {
+        if self
+            .symbols
+            .insert_tid(
+                tid,
+                TypeInfo {
+                    name: ty.name.lexeme.into(),
+                    token: Some(ty.name.clone()),
+                },
+            )
+            .is_some()
+        {
             todo!()
         }
 
-        if let Some(_) = self.symbols.insert_extern(etid, ty.name.clone()) {
+        if self.symbols.insert_extern(etid, ty.name.clone()).is_some() {
             todo!()
         }
 
@@ -2218,7 +2209,7 @@ impl<'src> TypeCheck<'src> {
         let tid = self.get_tid(&constant.ty)?;
         let var = self.insert_var(&constant.name, Scoping::Global)?;
 
-        if let Some(_) = self.env.bind(var, tid) {
+        if self.env.bind(var, tid).is_some() {
             todo!()
         }
 
@@ -2273,14 +2264,15 @@ impl<'src> TypeCheck<'src> {
     ) -> Result<(), HayError> {
         for statement in statements {
             match statement {
-                Statememt::StructDefinition(s) => (),
-                Statememt::EnumDefinition(e) => (),
+                Statememt::StructDefinition(_) => (),
+                Statememt::EnumDefinition(_) => (),
                 Statememt::FunctionDefinition(func) => {
                     let (var, func) = self.type_check_function_def(func)?;
                     world.add_func(var, func);
                 }
                 Statememt::InterfaceDefinition(iface) => {
-                    let (impls, cid) = self.type_check_interface_def(iface)?;
+                    let TypeCheckInterfaceDefInfo { cid, impls } =
+                        self.type_check_interface_def(iface)?;
                     for (var, func) in impls {
                         world.interface_fns.insert(var, cid);
                         if let Some(func) = func {
@@ -2289,9 +2281,9 @@ impl<'src> TypeCheck<'src> {
                     }
                 }
                 Statememt::InterfaceImpl(iface_impl) => {
-                    let (cid, typed_impl, impls) = self.type_check_interface_impl(iface_impl)?;
-                    world.add_impl(cid, typed_impl);
-                    for (var, func) in impls {
+                    let impl_info = self.type_check_interface_impl(iface_impl)?;
+                    world.add_impl(impl_info.cid, impl_info.tc_impl);
+                    for (var, func) in impl_info.impls {
                         world.add_func(var, func);
                     }
                 }
@@ -2305,18 +2297,7 @@ impl<'src> TypeCheck<'src> {
         Ok(())
     }
 
-    pub fn build_world(
-        mut statements: Vec<Statememt<'src>>,
-    ) -> Result<
-        (
-            TypedWorld<'src>,
-            TypeStore<Token<'src>>,
-            Environment,
-            ProgramExternInfo<'src>,
-            Option<Var>,
-        ),
-        HayError,
-    > {
+    pub fn build_world(statements: Vec<Statememt<'src>>) -> Result<GenericWorld<'src>, HayError> {
         let mut tc = TypeCheck::new();
         let mut world = TypedWorld::default();
         let externs = tc.create_bindings(&statements)?;
@@ -2324,13 +2305,23 @@ impl<'src> TypeCheck<'src> {
 
         let entry = tc.scope.get_var("main").map(|(var, _)| var);
 
-        Ok((world, tc.typestore, tc.env, externs, entry))
+        let generic_world = GenericWorld {
+            world,
+            typestore: tc.typestore,
+            env: tc.env,
+            extern_info: externs,
+            entry,
+        };
+
+        Ok(generic_world)
     }
 }
 
 #[derive(Default)]
 pub struct TypedInterfaceImpl {
+    #[allow(unused)]
     args: Vec<TypeId>,
+    #[allow(unused)]
     associated_types: Vec<TypeId>,
     fn_map: HashMap<Var, Var>,
 }
@@ -2376,11 +2367,7 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         }
     }
 
-    fn request_type_inner(
-        &mut self,
-        tid: TypeId,
-        substitutions: &HashMap<TypeVar, TypeId>,
-    ) -> HashSet<TypeId> {
+    fn request_type_inner(&mut self, tid: TypeId) -> HashSet<TypeId> {
         if self.types.contains(&tid) {
             return HashSet::new();
         }
@@ -2395,73 +2382,63 @@ impl<'a, 'src> MonoContext<'a, 'src> {
                 }
                 Type::Builtin(_) | Type::Extern(_) => (),
                 Type::Function(f) => {
-                    f.input.iter().for_each(|tid| {
-                        concrete.extend(self.request_type_inner(*tid, substitutions))
-                    });
+                    f.input
+                        .iter()
+                        .for_each(|tid| concrete.extend(self.request_type_inner(*tid)));
                     match &f.output {
-                        StackState::Reachable(output) => output.iter().for_each(|tid| {
-                            concrete.extend(self.request_type_inner(*tid, substitutions))
-                        }),
+                        StackState::Reachable(output) => output
+                            .iter()
+                            .for_each(|tid| concrete.extend(self.request_type_inner(*tid))),
                         StackState::Unreachable => (),
                     }
                 }
                 Type::Pointer(pointer_type) => {
-                    concrete.extend(self.request_type_inner(pointer_type.tid, substitutions));
+                    concrete.extend(self.request_type_inner(pointer_type.tid));
                 }
                 Type::Struct(s) => {
                     let s = s.clone();
-                    let args: Vec<_> = s
-                        .args
-                        .iter()
-                        .map(|tid| {
-                            concrete.extend(self.request_type_inner(*tid, substitutions));
-                            self.typestore.replace(*tid, substitutions)
-                        })
-                        .collect();
+                    s.args.iter().for_each(|tid| {
+                        concrete.extend(self.request_type_inner(*tid));
+                    });
 
                     let members = self.typestore.get_struct_members(s.clone());
-                    members.into_iter().for_each(|tid| {
-                        concrete.extend(self.request_type_inner(tid, &substitutions))
-                    });
+                    members
+                        .into_iter()
+                        .for_each(|tid| concrete.extend(self.request_type_inner(tid)));
                 }
                 Type::Enum(e) => {
-                    let args: Vec<_> = e
-                        .args
-                        .iter()
-                        .map(|tid| {
-                            concrete.extend(self.request_type_inner(*tid, substitutions));
-                            self.typestore.replace(*tid, substitutions)
-                        })
-                        .collect();
+                    e.args.iter().for_each(|tid| {
+                        concrete.extend(self.request_type_inner(*tid));
+                    });
                     let variants = self.typestore.get_enum_variants(e.eid, e.args.clone());
                     variants.into_iter().for_each(|tid| {
                         if let Some(tid) = tid {
-                            concrete.extend(self.request_type_inner(tid, &substitutions))
+                            concrete.extend(self.request_type_inner(tid))
                         }
                     });
                 }
                 Type::Tuple(tids) => tids
                     .iter()
-                    .for_each(|tid| concrete.extend(self.request_type_inner(*tid, substitutions))),
+                    .for_each(|tid| concrete.extend(self.request_type_inner(*tid))),
                 Type::Variant(v) => {
-                    v.args.iter().for_each(|tid| {
-                        concrete.extend(self.request_type_inner(*tid, substitutions))
-                    });
+                    v.args
+                        .iter()
+                        .for_each(|tid| concrete.extend(self.request_type_inner(*tid)));
 
                     let variants = self.typestore.get_enum_def(v.eid).variants.clone();
                     variants.into_iter().for_each(|maybe_tid| {
-                        maybe_tid.map(|tid| {
-                            concrete.extend(self.request_type_inner(tid, substitutions))
-                        });
+                        if let Some(tid) = maybe_tid {
+                            concrete.extend(self.request_type_inner(tid))
+                        }
                     });
                 }
                 Type::Type(tid) => {
-                    concrete.extend(self.request_type_inner(*tid, substitutions));
+                    concrete.extend(self.request_type_inner(*tid));
                 }
                 Type::Projection(projection) => projection
                     .args
                     .iter()
-                    .for_each(|tid| concrete.extend(self.request_type_inner(*tid, substitutions))),
+                    .for_each(|tid| concrete.extend(self.request_type_inner(*tid))),
             };
         };
 
@@ -2476,10 +2453,10 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         let replaced = self.typestore.replace(original, substitutions);
         let normalized = self
             .typestore
-            .normalize_ty(&self.env, replaced, &Token::default())
+            .normalize_ty(self.env, replaced, &Token::default())
             .unwrap()
             .1;
-        let new_types = self.request_type_inner(normalized, substitutions);
+        let new_types = self.request_type_inner(normalized);
         self.types.extend(new_types);
 
         normalized
@@ -2681,7 +2658,7 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         // Result: T -> u64
         let inferred = self
             .typestore
-            .assign_vars_from_concrete(&mut self.env, &scheme, concrete_tid, token)
+            .assign_vars_from_concrete(self.env, &scheme, concrete_tid, token)
             .map_err(|e| match e {
                 InferenceErrorKind::TypesIncompatible { expected, found } => {
                     format!(
@@ -2722,10 +2699,10 @@ impl<'a, 'src> MonoContext<'a, 'src> {
 
                 if self
                     .typestore
-                    .unify_ty_ty(&self.env, tid, fresh_tid, token)
+                    .unify_ty_ty(self.env, tid, fresh_tid, token)
                     .is_ok()
                 {
-                    let (_, tid) = self.typestore.normalize_ty(&self.env, tid, token).unwrap();
+                    let (_, tid) = self.typestore.normalize_ty(self.env, tid, token).unwrap();
                     // TODO: Check predicates.
                     let args = self.infer_function_args(token, *mapped_var, tid, substitutions);
 
@@ -2756,25 +2733,31 @@ pub struct TypedWorld<'src> {
     interface_fns: HashMap<Var, TypeClassId>,
 }
 
+pub struct MonomorphizedWorld<'src> {
+    pub types: Vec<TypeId>,
+    pub functions: Vec<(Var, TypedFunction<'src>)>,
+    pub entry: (Var, TypeId),
+}
+
 impl<'src> TypedWorld<'src> {
     fn add_func(&mut self, var: Var, func: TypedFunction<'src>) {
         assert!(self.functions.insert(var, func).is_none())
     }
 
     fn add_impl(&mut self, cid: TypeClassId, typed_impl: TypedInterfaceImpl) {
-        if self.interface_impls.contains_key(&cid) {
-            self.interface_impls.get_mut(&cid).unwrap().push(typed_impl)
+        if let Entry::Vacant(e) = self.interface_impls.entry(cid) {
+            e.insert(vec![typed_impl]);
         } else {
-            self.interface_impls.insert(cid, vec![typed_impl]);
+            self.interface_impls.get_mut(&cid).unwrap().push(typed_impl)
         }
     }
 
     pub fn monomorphize(
-        mut self,
+        self,
         typestore: &mut TypeStore<Token<'src>>,
         env: &mut Environment,
         entry: Var,
-    ) -> (Vec<TypeId>, Vec<(Var, TypedFunction<'src>)>, (Var, TypeId)) {
+    ) -> MonomorphizedWorld<'src> {
         let entry_tid = env.get_var(&entry).unwrap().tid;
         let mut ctx = MonoContext::new(&self, env, typestore);
 
@@ -2789,10 +2772,14 @@ impl<'src> TypedWorld<'src> {
             ctx.monomorphize_function(instance);
         }
 
-        let mut types = Vec::from_iter(ctx.types.into_iter());
+        let mut types = Vec::from_iter(ctx.types);
         types.sort();
 
-        (types, ctx.functions, (entry, entry_tid))
+        MonomorphizedWorld {
+            types,
+            functions: ctx.functions,
+            entry: (entry, entry_tid),
+        }
     }
 }
 
@@ -2805,7 +2792,7 @@ mod tests {
         environment::{Coherence, Environment, Interface, InterfaceImpl, Scheme, TypePredicate},
         expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var},
         func::Function,
-        typ::{
+        types::{
             typ::{EnumDef, FunctionType, Mutability, PointerType, Projection, StructDef, Type},
             type_id::TypeId,
         },
@@ -2815,14 +2802,13 @@ mod tests {
         },
     };
 
-    use super::typ::type_id::StructId;
+    use super::types::type_id::StructId;
 
     const META: () = ();
-    const ORIGIN: ConstraintOrigin = ConstraintOrigin::ConflictingImpls;
     const LOOKUP: () = ();
 
     impl MemberLookup for () {
-        fn get_member_idx(&self, sid: StructId, member: &str) -> Option<usize> {
+        fn get_member_idx(&self, _sid: StructId, _member: &str) -> Option<usize> {
             None
         }
     }
@@ -2847,7 +2833,11 @@ mod tests {
             [typevar],
             [],
             Expr::block(
-                [Expr::bind(t, ()), Expr::ident(t, ()), Expr::ident(t, ())],
+                [
+                    Expr::bind(t, ()),
+                    Expr::place(t, vec![], ()),
+                    Expr::place(t, vec![], ()),
+                ],
                 (),
             ),
         );
@@ -2875,7 +2865,14 @@ mod tests {
             [tid, tid],
             [typevar],
             [],
-            Expr::block([Expr::bind(t, ()), Expr::ident(t, ()), Expr::u8(0, ())], ()),
+            Expr::block(
+                [
+                    Expr::bind(t, ()),
+                    Expr::place(t, vec![], ()),
+                    Expr::u8(0, ()),
+                ],
+                (),
+            ),
         );
 
         let rigid = typestore.intern(Type::RigidTypeVar(typevar));
@@ -2929,7 +2926,7 @@ mod tests {
             [u8_tid, u8_tid],
             [],
             [],
-            Expr::block([Expr::u8(0, ()), Expr::ident(dup, ())], ()),
+            Expr::block([Expr::u8(0, ()), Expr::place(dup, vec![], ())], ()),
         );
 
         let f = test.type_check(&mut typestore, &env, &LOOKUP);
@@ -2962,7 +2959,14 @@ mod tests {
         env.bind_scheme(gt, gt_scheme);
 
         // Manually create the body of the expression.
-        let expr = Expr::block([Expr::u8(0, ()), Expr::u8(0, ()), Expr::ident(gt, ())], ());
+        let expr = Expr::block(
+            [
+                Expr::u8(0, ()),
+                Expr::u8(0, ()),
+                Expr::place(gt, vec![], ()),
+            ],
+            (),
+        );
 
         let stack = vec![];
         let target = vec![bool_tid].into();
@@ -2996,7 +3000,7 @@ mod tests {
         env.bind_scheme(foo, foo_scheme);
 
         // Manually create the body of the expression.
-        let expr = Expr::ident(foo, ());
+        let expr = Expr::place(foo, vec![], ());
 
         let stack = vec![];
         let target = vec![].into();
@@ -3038,8 +3042,8 @@ mod tests {
                 [
                     Expr::bind(b, ()),
                     Expr::bind(a, ()),
-                    Expr::ident(b, ()),
-                    Expr::ident(a, ()),
+                    Expr::place(b, vec![], ()),
+                    Expr::place(a, vec![], ()),
                 ],
                 (),
             ),
@@ -3071,8 +3075,8 @@ mod tests {
                 [
                     Expr::bind(b, ()),
                     Expr::bind(a, ()),
-                    Expr::ident(a, ()),
-                    Expr::ident(b, ()),
+                    Expr::place(a, vec![], ()),
+                    Expr::place(b, vec![], ()),
                 ],
                 (),
             ),
@@ -3123,7 +3127,10 @@ mod tests {
             [],
             [],
             [],
-            Expr::block([Expr::ident(foo, ()), Expr::ident(drop, ())], ()),
+            Expr::block(
+                [Expr::place(foo, vec![], ()), Expr::place(drop, vec![], ())],
+                (),
+            ),
         );
 
         assert!(matches!(
@@ -3165,9 +3172,9 @@ mod tests {
             Expr::block(
                 [
                     Expr::u8(0, ()),
-                    Expr::ident(dup, ()),
+                    Expr::place(dup, vec![], ()),
                     Expr::bool(true, ()),
-                    Expr::ident(dup, ()),
+                    Expr::place(dup, vec![], ()),
                 ],
                 (),
             ),
@@ -3203,7 +3210,10 @@ mod tests {
         let mut typestore = TypeStore::new();
         let env = Environment::new();
 
-        let x = Place::ident(Var(0));
+        let x = Place {
+            base: Var(0),
+            projections: vec![],
+        };
 
         let u8_tid = typestore.intern(Type::u8());
         let u8_const_ptr = Type::Pointer(PointerType {
@@ -3235,7 +3245,10 @@ mod tests {
         let mut typestore = TypeStore::new();
         let mut env = Environment::new();
 
-        let dup = Place::ident(Var(0));
+        let dup = Place {
+            base: Var(0),
+            projections: vec![],
+        };
         let dup_tyvar = typestore.fresh_type_var();
         let dup_t_tid = typestore.intern(Type::TypeVar(dup_tyvar));
         let dup_tid = typestore.intern(Type::Function(FunctionType {
@@ -3268,7 +3281,10 @@ mod tests {
         let mut typestore = TypeStore::new();
         let mut env = Environment::new();
 
-        let f = Place::ident(Var(0));
+        let f = Place {
+            base: Var(0),
+            projections: vec![],
+        };
         let func_tid = typestore.function(FunctionType {
             input: vec![],
             output: vec![].into(),
@@ -3304,7 +3320,10 @@ mod tests {
 
         let u8_tid = typestore.intern(Type::u8());
         let bool_tid = typestore.intern(Type::bool());
-        let f = Place::ident(Var(0));
+        let f = Place {
+            base: Var(0),
+            projections: vec![],
+        };
         let func_tid = typestore.function(FunctionType {
             input: vec![u8_tid],
             output: vec![].into(),
@@ -3387,7 +3406,13 @@ mod tests {
         let foo_scheme = Scheme::new([t_typevar], foo_tid, []);
         env.bind_scheme(foo, foo_scheme);
 
-        let test = Function::new([t_tid], [t_ptr_tid], [t_typevar], [], Expr::ident(foo, ()));
+        let test = Function::new(
+            [t_tid],
+            [t_ptr_tid],
+            [t_typevar],
+            [],
+            Expr::place(foo, vec![], ()),
+        );
 
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
@@ -3415,7 +3440,7 @@ mod tests {
             [],
             [],
             [],
-            Expr::ident(take_const_ptr, ()),
+            Expr::place(take_const_ptr, vec![], ()),
         );
 
         assert!(test1.type_check(&mut typestore, &env, &LOOKUP).is_ok());
@@ -3436,7 +3461,13 @@ mod tests {
             [u8_const_ptr_tid],
             [],
             [],
-            Expr::block([Expr::ident(identity, ()), Expr::ident(identity, ())], ()),
+            Expr::block(
+                [
+                    Expr::place(identity, vec![], ()),
+                    Expr::place(identity, vec![], ()),
+                ],
+                (),
+            ),
         );
         assert!(test2.type_check(&mut typestore, &env, &LOOKUP).is_ok());
 
@@ -3485,7 +3516,10 @@ mod tests {
             [u8_tid],
             [],
             [],
-            Expr::block([Expr::typ(u8_t_tid, ()), Expr::ident(sizeof, ())], ()),
+            Expr::block(
+                [Expr::typ(u8_t_tid, ()), Expr::place(sizeof, vec![], ())],
+                (),
+            ),
         );
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
@@ -3527,7 +3561,7 @@ mod tests {
             [u8_t_tid],
             [],
             [],
-            Expr::block([Expr::u8(0, ()), Expr::ident(type_of, ())], ()),
+            Expr::block([Expr::u8(0, ()), Expr::place(type_of, vec![], ())], ()),
         );
 
         assert!(call_type_of
@@ -3568,7 +3602,7 @@ mod tests {
 
         let u8_tid = typestore.intern(Type::u8());
 
-        let test = Function::new([u8_tid], [], [], [], Expr::ident(Var(0), ()));
+        let test = Function::new([u8_tid], [], [], [], Expr::place(Var(0), vec![], ()));
         assert_eq!(
             test.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3631,7 +3665,7 @@ mod tests {
         );
         env.bind_scheme(bar, bar_scheme);
 
-        let test = Function::new([u8_tid], [], [], [], Expr::ident(Var(0), ()));
+        let test = Function::new([u8_tid], [], [], [], Expr::place(Var(0), vec![], ()));
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
 
@@ -3720,10 +3754,22 @@ mod tests {
         let bool_tid = typestore.intern(Type::bool());
         let bool_ptr_tid = typestore.pointer(bool_tid, Mutability::Const);
 
-        let test = Function::new([u8_ptr_tid], [bool_ptr_tid], [], [], Expr::ident(cast, ()));
+        let test = Function::new(
+            [u8_ptr_tid],
+            [bool_ptr_tid],
+            [],
+            [],
+            Expr::place(cast, vec![], ()),
+        );
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
 
-        let test = Function::new([u8_tid], [bool_ptr_tid], [], [], Expr::ident(cast, ()));
+        let test = Function::new(
+            [u8_tid],
+            [bool_ptr_tid],
+            [],
+            [],
+            Expr::place(cast, vec![], ()),
+        );
         assert_eq!(
             test.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3737,7 +3783,13 @@ mod tests {
             ))
         );
 
-        let test = Function::new([u8_ptr_tid], [bool_tid], [], [], Expr::ident(cast, ()));
+        let test = Function::new(
+            [u8_ptr_tid],
+            [bool_tid],
+            [],
+            [],
+            Expr::place(cast, vec![], ()),
+        );
         assert_eq!(
             test.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3817,10 +3869,10 @@ mod tests {
         let print = Var(0);
         env.bind_scheme(print, print_scheme);
 
-        let u8_print = Function::new([u8_tid], [], [], [], Expr::ident(print, ()));
+        let u8_print = Function::new([u8_tid], [], [], [], Expr::place(print, vec![], ()));
         assert!(u8_print.type_check(&mut typestore, &env, &LOOKUP).is_ok());
 
-        let bool_print = Function::new([bool_tid], [], [], [], Expr::ident(print, ()));
+        let bool_print = Function::new([bool_tid], [], [], [], Expr::place(print, vec![], ()));
         assert_eq!(
             bool_print.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3834,12 +3886,13 @@ mod tests {
             ))
         );
 
-        let u8_ptr_print = Function::new([u8_ptr_tid], [], [], [], Expr::ident(print, ()));
+        let u8_ptr_print = Function::new([u8_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
         assert!(u8_ptr_print
             .type_check(&mut typestore, &env, &LOOKUP)
             .is_ok());
 
-        let bool_ptr_print = Function::new([bool_ptr_tid], [], [], [], Expr::ident(print, ()));
+        let bool_ptr_print =
+            Function::new([bool_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
         assert_eq!(
             bool_ptr_print.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3855,7 +3908,8 @@ mod tests {
 
         let u8_ptr_ptr_tid = typestore.pointer(u8_ptr_tid, Mutability::Const);
 
-        let u8_ptr_ptr_print = Function::new([u8_ptr_ptr_tid], [], [], [], Expr::ident(print, ()));
+        let u8_ptr_ptr_print =
+            Function::new([u8_ptr_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
 
         assert!(u8_ptr_ptr_print
             .type_check(&mut typestore, &env, &LOOKUP)
@@ -3863,8 +3917,13 @@ mod tests {
 
         let bool_ptr_ptr_tid = typestore.pointer(bool_ptr_tid, Mutability::Const);
 
-        let bool_ptr_ptr_print =
-            Function::new([bool_ptr_ptr_tid], [], [], [], Expr::ident(print, ()));
+        let bool_ptr_ptr_print = Function::new(
+            [bool_ptr_ptr_tid],
+            [],
+            [],
+            [],
+            Expr::place(print, vec![], ()),
+        );
 
         assert_eq!(
             bool_ptr_ptr_print.type_check(&mut typestore, &env, &LOOKUP),
@@ -3952,9 +4011,9 @@ mod tests {
             .add_impl(&mut typestore, print_cid, print_impl_u8, &META)
             .is_ok());
 
-        let main = Function::new([u8_tid], [], [], [], Expr::ident(print, ()));
+        let main = Function::new([u8_tid], [], [], [], Expr::place(print, vec![], ()));
         assert!(main.type_check(&mut typestore, &env, &LOOKUP).is_ok());
-        let main = Function::new([bool_tid], [], [], [], Expr::ident(print, ()));
+        let main = Function::new([bool_tid], [], [], [], Expr::place(print, vec![], ()));
         assert_eq!(
             main.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3976,7 +4035,13 @@ mod tests {
             [],
             [],
             [],
-            Expr::block([Expr::ident(print, ()), Expr::ident(print, ())], ()),
+            Expr::block(
+                [
+                    Expr::place(print, vec![], ()),
+                    Expr::place(print, vec![], ()),
+                ],
+                (),
+            ),
         );
         assert!(main.type_check(&mut typestore, &env, &LOOKUP).is_ok());
 
@@ -3994,9 +4059,9 @@ mod tests {
             }],
             Expr::block(
                 [
-                    Expr::ident(print, ()),
+                    Expr::place(print, vec![], ()),
                     Expr::u8(0, ()),
-                    Expr::ident(print, ()),
+                    Expr::place(print, vec![], ()),
                 ],
                 (),
             ),
@@ -4075,9 +4140,9 @@ mod tests {
             }],
             Expr::block(
                 [
-                    Expr::ident(print, ()),
+                    Expr::place(print, vec![], ()),
                     Expr::u8(0, ()),
-                    Expr::ident(print, ()),
+                    Expr::place(print, vec![], ()),
                 ],
                 (),
             ),
@@ -4337,8 +4402,8 @@ mod tests {
             [],
             Expr::block(
                 [
-                    Expr::ident(generate_option, ()),
-                    Expr::ident(take_option_some, ()),
+                    Expr::place(generate_option, vec![], ()),
+                    Expr::place(take_option_some, vec![], ()),
                 ],
                 (),
             ),
@@ -4456,7 +4521,10 @@ mod tests {
                         MatchCase::new(
                             MatchPattern::Variant(option_u8_some_tid),
                             Expr::block(
-                                [Expr::bind([Var(0), Var(1)], ()), Expr::ident(Var(1), ())],
+                                [
+                                    Expr::bind([Var(0), Var(1)], ()),
+                                    Expr::place(Var(1), vec![], ()),
+                                ],
                                 (),
                             ),
                         ),
@@ -4581,7 +4649,14 @@ mod tests {
                             Expr::block(
                                 [
                                     Expr::bind(Var(0), META),
-                                    Expr::take_ref(Place::ident(Var(0)), Mutability::Mutable, META),
+                                    Expr::take_ref(
+                                        Place {
+                                            base: Var(0),
+                                            projections: vec![],
+                                        },
+                                        Mutability::Mutable,
+                                        META,
+                                    ),
                                 ],
                                 META,
                             ),
@@ -4591,7 +4666,14 @@ mod tests {
                             Expr::block(
                                 [
                                     Expr::bind(Var(0), META),
-                                    Expr::take_ref(Place::ident(Var(0)), Mutability::Const, META),
+                                    Expr::take_ref(
+                                        Place {
+                                            base: Var(0),
+                                            projections: vec![],
+                                        },
+                                        Mutability::Const,
+                                        META,
+                                    ),
                                 ],
                                 META,
                             ),
@@ -4618,7 +4700,14 @@ mod tests {
                             Expr::block(
                                 [
                                     Expr::bind(Var(0), META),
-                                    Expr::take_ref(Place::ident(Var(0)), Mutability::Const, META),
+                                    Expr::take_ref(
+                                        Place {
+                                            base: Var(0),
+                                            projections: vec![],
+                                        },
+                                        Mutability::Const,
+                                        META,
+                                    ),
                                 ],
                                 META,
                             ),
@@ -4628,7 +4717,14 @@ mod tests {
                             Expr::block(
                                 [
                                     Expr::bind(Var(0), META),
-                                    Expr::take_ref(Place::ident(Var(0)), Mutability::Mutable, META),
+                                    Expr::take_ref(
+                                        Place {
+                                            base: Var(0),
+                                            projections: vec![],
+                                        },
+                                        Mutability::Mutable,
+                                        META,
+                                    ),
                                 ],
                                 META,
                             ),
@@ -4796,7 +4892,7 @@ mod tests {
             )
             .is_ok());
 
-        let test = Function::new([u8_tid], [bool_tid], [], [], Expr::ident(bar, ()));
+        let test = Function::new([u8_tid], [bool_tid], [], [], Expr::place(bar, vec![], ()));
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
 
@@ -4869,9 +4965,21 @@ mod tests {
         let bool_tid = typestore.intern(Type::bool());
         let bool_ptr_tid = typestore.pointer(bool_tid, Mutability::Const);
 
-        let test = Function::new([u8_ptr_tid], [u8_tid], [], [], Expr::ident(extract, ()));
+        let test = Function::new(
+            [u8_ptr_tid],
+            [u8_tid],
+            [],
+            [],
+            Expr::place(extract, vec![], ()),
+        );
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
-        let test = Function::new([bool_ptr_tid], [bool_tid], [], [], Expr::ident(extract, ()));
+        let test = Function::new(
+            [bool_ptr_tid],
+            [bool_tid],
+            [],
+            [],
+            Expr::place(extract, vec![], ()),
+        );
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
 
@@ -4970,13 +5078,13 @@ mod tests {
 #[cfg(test)]
 mod variance_tests {
 
-    use std::{assert_eq, env};
+    use std::assert_eq;
 
     use crate::typecheck::{
         constraint::ConstraintOrigin,
         environment::{Environment, Variance},
-        typ::{
-            typ::{EnumDef, FunctionType, Mutability, Projection, StructDef, Type},
+        types::{
+            typ::{EnumDef, FunctionType, Mutability, StructDef, Type},
             type_id::TypeId,
         },
         typestore::{inference::InferenceError, TypeStore},

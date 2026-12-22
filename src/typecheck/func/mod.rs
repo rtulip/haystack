@@ -1,10 +1,10 @@
-use std::{collections::HashMap, fmt::Debug, todo, unreachable, vec};
+use std::{fmt::Debug, unreachable};
 
 use crate::typecheck::{
-    environment::{Coherence, Environment, InterfaceImpl, TypePredicate},
+    environment::{Environment, TypePredicate},
     expr::Expr,
-    typ::{
-        typ::{FunctionType, Projection, StackState, Type},
+    types::{
+        typ::{FunctionType, StackState, Type},
         type_id::TypeId,
         type_var::TypeVar,
     },
@@ -63,21 +63,21 @@ where
         let (mut env, associated_type_origins) =
             env.assume_predicates(typestore, &self.predicates, &self.expr.meta)?;
 
-        let (expr, unbound) =
+        let type_checked_expr =
             typestore.type_check(self.expr, &self.ty.input, &self.ty.output, &mut env, lookup)?;
 
-        if !unbound.is_empty() {
-            let mut vars: Vec<_> = unbound.into_iter().collect();
+        if !type_checked_expr.unbound.is_empty() {
+            let mut vars: Vec<_> = type_checked_expr.unbound.into_iter().collect();
             vars.sort();
 
             return Err(InferenceError::unbound_var(
                 vars[0],
                 &ConstraintOrigin::UnboundVarInBody,
-                &expr.meta.0,
+                &type_checked_expr.expr.meta.0,
             ));
         }
 
-        let mut expr = expr.map_meta(&mut |(m, tid)| {
+        let expr = type_checked_expr.expr.map_meta(&mut |(m, tid)| {
             let tid = typestore.normalize_ty(&env, tid, &m).unwrap().1;
             let tid = typestore.replace(tid, &associated_type_origins);
             let tid = typestore.lower(tid);

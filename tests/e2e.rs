@@ -129,6 +129,11 @@ mod compilation_test {
         fn nested_match() {
             run_test("tests/functional/nested_match.hay");
         }
+
+        #[test]
+        fn early_return() {
+            run_test("tests/functional/early_return.hay");
+        }
     }
 
     mod typecheck {
@@ -262,6 +267,39 @@ mod compilation_test {
         #[test]
         fn unreachable11() {
             run_test("tests/typecheck/unreachable11.hay");
+        }
+
+        #[test]
+        fn return_all_branches() {
+            run_test("tests/typecheck/return_all_branches.hay");
+        }
+
+        #[test]
+        fn return_nested() {
+            run_test("tests/typecheck/return_nested.hay");
+        }
+        #[test]
+        fn return_no_value() {
+            run_test("tests/typecheck/return_no_value.hay");
+        }
+        #[test]
+        fn return_type_check_branching() {
+            run_test("tests/typecheck/return_type_check_branching.hay");
+        }
+        
+        #[test]
+        fn return_unconditional() {
+            run_test("tests/typecheck/return_unconditional.hay");
+        }
+        
+        #[test]
+        fn return_wrong_arity() {
+            run_test("tests/typecheck/return_wrong_arity.hay");
+        }
+        
+        #[test]
+        fn return_wrong_type() {
+            run_test("tests/typecheck/return_wrong_type.hay");
         }
     }
 

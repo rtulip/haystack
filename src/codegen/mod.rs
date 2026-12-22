@@ -16,6 +16,12 @@ use crate::{
     },
 };
 
+#[derive(Debug)]
+struct ReturnInfo {
+    tid: TypeId,
+    output: StackState,
+}
+
 pub struct CCodeGen<'a, 'src, W>
 where
     W: Write,
@@ -663,6 +669,7 @@ where
         case: &MatchCase<'src, (Token<'src>, TypeId)>,
         first: bool,
         mut stack: Vec<(TypeId, usize)>,
+        return_info: &ReturnInfo,
     ) -> std::fmt::Result {
         let case_tid = case.expr.meta.1;
         let FunctionType {
@@ -709,7 +716,7 @@ where
                     )?;
                 }
 
-                self.generate_expr(&case.expr, &mut stack)?;
+                self.generate_expr(&case.expr, &mut stack, return_info)?;
                 self.generate_back_assignment(&case_output, outvars, &mut stack)?;
 
                 writeln!(self.w, "    }}")?;
@@ -724,6 +731,7 @@ where
         tid: TypeId,
         match_expr: &MatchExpr<'src, (Token<'src>, TypeId)>,
         stack: &mut Vec<(TypeId, usize)>,
+        return_info: &ReturnInfo,
     ) -> std::fmt::Result {
         let (_, enum_input) = stack.pop().unwrap();
 
@@ -760,6 +768,7 @@ where
                 case,
                 first,
                 case_stack.clone(),
+                return_info,
             )?;
             first = false;
         }
@@ -767,7 +776,7 @@ where
             let mut stack = case_stack.clone();
             let FunctionType { output, .. } = self.get_stack_effect(finally.meta.1);
             writeln!(self.w, "    else {{")?;
-            self.generate_expr(finally, &mut stack)?;
+            self.generate_expr(finally, &mut stack, return_info)?;
             self.generate_back_assignment(&output, &outvars, &mut stack)?;
             writeln!(self.w, "    }}")?;
         }
@@ -837,6 +846,7 @@ where
         &mut self,
         expr: &Expr<'src, (Token<'src>, TypeId)>,
         stack: &mut Vec<(TypeId, usize)>,
+        return_info: &ReturnInfo,
     ) -> std::fmt::Result {
         writeln!(self.w, "    // {}", expr.meta.0)?;
         let tid = expr.meta.1;
@@ -1014,7 +1024,7 @@ where
 
                 writeln!(self.w, "    {{")?;
                 for expr in exprs {
-                    self.generate_expr(expr, stack)?;
+                    self.generate_expr(expr, stack, return_info)?;
                 }
 
                 for (_, outvar) in idents.iter().rev() {
@@ -1055,7 +1065,7 @@ where
                 writeln!(self.w, "    {{")?;
                 let mut fresh_stack = vec![];
                 for expr in exprs {
-                    self.generate_expr(expr, &mut fresh_stack)?;
+                    self.generate_expr(expr, &mut fresh_stack, return_info)?;
                 }
 
                 if let Some((tid, ident)) = output_info {
@@ -1332,7 +1342,9 @@ where
                     Self::format_tid(inner_tid),
                 )?;
             }
-            ExprKind::Match(match_expr) => self.generate_match_expr(tid, match_expr, stack)?,
+            ExprKind::Match(match_expr) => {
+                self.generate_match_expr(tid, match_expr, stack, return_info)?
+            }
             ExprKind::While { condition, body } => {
                 let mut fresh_stack = vec![];
                 for (tid, ident) in stack.iter() {
@@ -1351,7 +1363,7 @@ where
 
                 writeln!(self.w, "    while (1) {{")?;
                 for expr in condition {
-                    self.generate_expr(expr, stack)?;
+                    self.generate_expr(expr, stack, return_info)?;
                 }
 
                 let (_, ident) = stack.pop().unwrap();
@@ -1371,7 +1383,7 @@ where
 
                 writeln!(self.w, "        break;")?;
                 writeln!(self.w, "    }}")?;
-                self.generate_expr(body, stack)?;
+                self.generate_expr(body, stack, return_info)?;
 
                 let FunctionType {
                     output: body_output,
@@ -1408,7 +1420,7 @@ where
                     Self::format_stack_ident(condition)
                 )?;
                 let mut then_stack = stack.clone();
-                self.generate_expr(&if_expr.then, &mut then_stack)?;
+                self.generate_expr(&if_expr.then, &mut then_stack, return_info)?;
 
                 let FunctionType {
                     output: then_output,
@@ -1419,7 +1431,7 @@ where
                 writeln!(self.w, "    }} else {{")?;
 
                 let mut otherwise_stack = stack.clone();
-                self.generate_expr(&if_expr.otherwise, &mut otherwise_stack)?;
+                self.generate_expr(&if_expr.otherwise, &mut otherwise_stack, return_info)?;
                 let FunctionType {
                     output: otherwise_output,
                     ..
@@ -1470,6 +1482,9 @@ where
                     Self::format_stack_ident(val)
                 )?;
             }
+            ExprKind::Return => {
+                self.generate_return(return_info, stack)?;
+            }
         }
 
         Ok(())
@@ -1502,25 +1517,24 @@ where
 
     fn generate_return(
         &mut self,
-        tid: TypeId,
-        output: &StackState,
+        return_info: &ReturnInfo,
         stack: &mut [(TypeId, usize)],
     ) -> std::fmt::Result {
-        if !output.is_reachable() {
+        if !return_info.output.is_reachable() {
             return Ok(());
         }
 
-        let output = output.reachable();
+        let output = return_info.output.reachable();
 
         if output.is_empty() {
             return Ok(());
         }
 
-        assert!(output.len() == stack.len());
+        assert!(output.len() == stack.len(), "{} vs {:?}", self.typestore.fmt_many(output), stack);
         writeln!(
             self.w,
             "    const {} output = {{",
-            Self::format_function_output(tid)
+            Self::format_function_output(return_info.tid)
         )?;
         for (idx, (_, ident)) in stack.iter().enumerate() {
             writeln!(
@@ -1538,6 +1552,7 @@ where
 
     fn declare_function(&mut self, var: &Var, func: &TypedFunction<'src>) -> std::fmt::Result {
         let tid = self.typestore.intern(Type::Function(func.ty.clone()));
+        let return_info = ReturnInfo { tid, output: func.ty.output.clone() };
 
         writeln!(
             self.w,
@@ -1551,14 +1566,15 @@ where
             }
         )?;
         let mut stack = self.generate_input_unbinding(&func.ty.input)?;
-        self.generate_expr(&func.expr, &mut stack)?;
+        self.generate_expr(&func.expr, &mut stack, &return_info)?;
 
         let Type::Function(FunctionType { output, .. }) =
             self.typestore.get(func.expr.meta.1).cloned().unwrap()
         else {
             unreachable!();
         };
-        self.generate_return(tid, &output, &mut stack)?;
+        let return_info = ReturnInfo { tid, output };
+        self.generate_return(&return_info, &mut stack)?;
         writeln!(self.w, "}}")?;
 
         Ok(())

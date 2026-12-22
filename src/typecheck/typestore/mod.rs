@@ -665,6 +665,7 @@ where
             | ExprKind::Pack
             | ExprKind::Unpack
             | ExprKind::SizeOf
+            | ExprKind::Return
             | ExprKind::Read
             | ExprKind::Write
             | ExprKind::Add(_)
@@ -1785,6 +1786,7 @@ where
         stack: &mut StackState,
         env: &mut Environment,
         lookup: &Lookup,
+        target: &StackState,
     ) -> Result<InferenceInfo<'src, M>, InferenceError<M>>
     where
         M: Debug + Clone + PartialEq + Eq,
@@ -1918,7 +1920,7 @@ where
                     let InferenceInfo {
                         expr: e,
                         constraints: cons,
-                    } = self.infer(e, stack, &mut local_env, lookup)?;
+                    } = self.infer(e, stack, &mut local_env, lookup, target)?;
                     out_exprs.push(e);
                     constraints.extend(cons);
                 }
@@ -1949,7 +1951,11 @@ where
                         constraints,
                     })
                 } else {
-                    todo!("Error can't call a non-function: {}", self.fmt(tid))
+                    todo!(
+                        "{:?}: Error can't call a non-function: {}",
+                        expr.meta,
+                        self.fmt(tid)
+                    )
                 }
             }
             ExprKind::Type(tid) => {
@@ -2171,7 +2177,7 @@ where
                     let InferenceInfo {
                         expr,
                         constraints: constrs,
-                    } = self.infer(*case.expr, &mut local_stack, &mut local_env, lookup)?;
+                    } = self.infer(*case.expr, &mut local_stack, &mut local_env, lookup, target)?;
                     constraints.extend(constrs);
                     stacks.push(local_stack);
                     cases.push(MatchCase::new(case.pattern, expr));
@@ -2183,7 +2189,7 @@ where
                     let InferenceInfo {
                         expr,
                         constraints: constrs,
-                    } = self.infer(*expr, &mut local_stack, &mut local_env, lookup)?;
+                    } = self.infer(*expr, &mut local_stack, &mut local_env, lookup, target)?;
                     constraints.extend(constrs);
                     stacks.push(local_stack);
                     Some(expr)
@@ -2237,7 +2243,7 @@ where
                         let InferenceInfo {
                             expr: e,
                             constraints: constrs,
-                        } = self.infer(e, stack, &mut env, lookup)?;
+                        } = self.infer(e, stack, &mut env, lookup, target)?;
 
                         cond.push(e);
                         constraints.extend(constrs);
@@ -2286,7 +2292,7 @@ where
                 let InferenceInfo {
                     expr: body,
                     constraints: constrs,
-                } = self.infer(*body, stack, env, lookup)?;
+                } = self.infer(*body, stack, env, lookup, target)?;
 
                 constraints.extend(constrs);
 
@@ -2341,7 +2347,7 @@ where
                 let InferenceInfo {
                     expr: then,
                     constraints: constrs,
-                } = self.infer(*iff.then, &mut then_stack, &mut then_env, lookup)?;
+                } = self.infer(*iff.then, &mut then_stack, &mut then_env, lookup, target)?;
                 constraints.extend(constrs);
 
                 let mut otherwise_stack = stack.clone();
@@ -2354,6 +2360,7 @@ where
                     &mut otherwise_stack,
                     &mut otherwise_env,
                     lookup,
+                    target,
                 )?;
                 constraints.extend(constrs);
 
@@ -2379,7 +2386,7 @@ where
                 let mut local_env = env.clone();
                 let (exprs, constraints) = exprs
                     .into_iter()
-                    .map(|e| self.infer(e, &mut inner_stack, &mut local_env, lookup))
+                    .map(|e| self.infer(e, &mut inner_stack, &mut local_env, lookup, target))
                     .collect::<Result<Vec<_>, _>>()?
                     .into_iter()
                     .fold((vec![], vec![]), |(mut exprs, mut constraints), info| {
@@ -2481,6 +2488,25 @@ where
                 };
                 let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
                 let e = Expr::mul(tid, (expr.meta.clone(), self.function(func)));
+                Ok(InferenceInfo {
+                    expr: e,
+                    constraints,
+                })
+            }
+            ExprKind::Return => {
+                if !target.is_reachable() {
+                    todo!()
+                }
+
+                let constraints =
+                    Constraint::output_subtyping(target.reachable(), stack, &expr.meta);
+                let tid = self.function(FunctionType {
+                    input: stack.reachable().clone(),
+                    output: StackState::Unreachable,
+                });
+                let e = Expr::return_((expr.meta.clone(), tid));
+                *stack = StackState::Unreachable;
+
                 Ok(InferenceInfo {
                     expr: e,
                     constraints,
@@ -3793,11 +3819,12 @@ where
 
         let (mut unbound, stack) = self.substitute_stack(stack);
         let mut stack = StackState::Reachable(stack);
+
         // Get constraints from inference
         let InferenceInfo {
             expr: out_expr,
             mut constraints,
-        } = self.infer(expr, &mut stack, env, lookup)?;
+        } = self.infer(expr, &mut stack, env, lookup, target)?;
 
         // Add constraint that the target and stack must be equal.
         match target {

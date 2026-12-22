@@ -1,0 +1,5 @@
+fn foo(bool) -> [u64] if {
+    1 2 return
+} else {
+    3
+}

@@ -110,6 +110,7 @@ pub enum ExprKind<'src, Meta> {
         condition: Vec<Expr<'src, Meta>>,
         body: Box<Expr<'src, Meta>>,
     },
+    Return,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -369,6 +370,13 @@ impl<'src, Meta> Expr<'src, Meta> {
         }
     }
 
+    pub fn return_(meta: Meta) -> Self {
+        Expr {
+            expr: ExprKind::Return,
+            meta,
+        }
+    }
+
     pub fn map_meta<M2, F: FnMut(Meta) -> M2>(self, f: &mut F) -> Expr<'src, M2> {
         let kind = match self.expr {
             ExprKind::U8(n) => ExprKind::U8(n),
@@ -402,6 +410,7 @@ impl<'src, Meta> Expr<'src, Meta> {
             ExprKind::Pack => ExprKind::Pack,
             ExprKind::Unpack => ExprKind::Unpack,
             ExprKind::SizeOf => ExprKind::SizeOf,
+            ExprKind::Return => ExprKind::Return,
             ExprKind::Match(m) => {
                 let cases = m
                     .cases

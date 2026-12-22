@@ -1,0 +1,19 @@
+fn foo(bool bool) -> [u64] {
+    if {
+        if {
+            1 return
+        } else {
+            2 return
+        }
+    } else {
+        drop
+    }
+
+    3
+}
+
+fn main() {
+    true true foo println
+    false true foo println
+    true false foo println
+}

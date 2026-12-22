@@ -931,6 +931,7 @@ impl<'src> TypeCheck<'src> {
 
                 Ok(Expr::while_(cond, body, expr.token.clone()))
             }
+            ParseExprKind::Return => Ok(Expr::return_(expr.token.clone())),
         }
     }
 
@@ -2505,7 +2506,6 @@ impl<'a, 'src> MonoContext<'a, 'src> {
         else {
             unreachable!()
         };
-
         let func = Function::new(input, output, vec![], vec![], expr);
 
         self.functions.push((mono_var, func));
@@ -2552,6 +2552,7 @@ impl<'a, 'src> MonoContext<'a, 'src> {
             | ExprKind::UntypedGe
             | ExprKind::UntypedGt
             | ExprKind::Read
+            | ExprKind::Return
             | ExprKind::Write => expr.expr,
 
             ExprKind::Place(place) => {

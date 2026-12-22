@@ -1,0 +1,4 @@
+Error: [tests/typecheck/return_wrong_type.hay:4:15] Error: Incompatible Stacks at end of function
+    [Note]: Expected: [u64]
+    [Note]: Found   : [Str]
+    [Note]: Type `u64` is incompatible with `Str`

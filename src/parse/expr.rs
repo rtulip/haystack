@@ -74,6 +74,7 @@ pub enum ParseExprKind<'src> {
     SizeOf,
     Read,
     Write,
+    Return,
     Enum(ParseEnumExpr<'src>),
 }
 

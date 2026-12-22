@@ -177,6 +177,7 @@ pub enum Keyword {
     Call,
     Type,
     Const,
+    Return,
 }
 
 impl std::fmt::Display for Keyword {
@@ -204,6 +205,7 @@ impl std::fmt::Display for Keyword {
             Keyword::Call => write!(f, "call")?,
             Keyword::Type => write!(f, "type")?,
             Keyword::Const => write!(f, "const")?,
+            Keyword::Return => write!(f, "return")?,
         }
         write!(f, "`")
     }
@@ -234,6 +236,7 @@ impl Keyword {
         map.insert("interface", TokenKind::Keyword(Keyword::Interface));
         map.insert("extern", TokenKind::Keyword(Keyword::Extern));
         map.insert("type", TokenKind::Keyword(Keyword::Type));
+        map.insert("return", TokenKind::Keyword(Keyword::Return));
 
         map.insert(
             "__unchecked_cast",

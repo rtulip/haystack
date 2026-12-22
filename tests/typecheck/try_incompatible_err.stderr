@@ -1,0 +1,4 @@
+Error: [tests/typecheck/try_incompatible_err.hay:2:5] Error: Incompatible Stacks at end of function
+    [Note]: Expected: [Result<u64 bool>]
+    [Note]: Found   : [Result<u64 Str>::Err]
+    [Note]: Type `bool` is incompatible with `Str`

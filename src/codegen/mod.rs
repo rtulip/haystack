@@ -1530,7 +1530,12 @@ where
             return Ok(());
         }
 
-        assert!(output.len() == stack.len(), "{} vs {:?}", self.typestore.fmt_many(output), stack);
+        assert!(
+            output.len() == stack.len(),
+            "{} vs {:?}",
+            self.typestore.fmt_many(output),
+            stack
+        );
         writeln!(
             self.w,
             "    const {} output = {{",
@@ -1552,7 +1557,10 @@ where
 
     fn declare_function(&mut self, var: &Var, func: &TypedFunction<'src>) -> std::fmt::Result {
         let tid = self.typestore.intern(Type::Function(func.ty.clone()));
-        let return_info = ReturnInfo { tid, output: func.ty.output.clone() };
+        let return_info = ReturnInfo {
+            tid,
+            output: func.ty.output.clone(),
+        };
 
         writeln!(
             self.w,

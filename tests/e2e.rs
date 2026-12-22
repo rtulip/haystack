@@ -134,6 +134,11 @@ mod compilation_test {
         fn early_return() {
             run_test("tests/functional/early_return.hay");
         }
+
+        #[test]
+        fn try_() {
+            run_test("tests/functional/try.hay");
+        }
     }
 
     mod typecheck {
@@ -286,20 +291,30 @@ mod compilation_test {
         fn return_type_check_branching() {
             run_test("tests/typecheck/return_type_check_branching.hay");
         }
-        
+
         #[test]
         fn return_unconditional() {
             run_test("tests/typecheck/return_unconditional.hay");
         }
-        
+
         #[test]
         fn return_wrong_arity() {
             run_test("tests/typecheck/return_wrong_arity.hay");
         }
-        
+
         #[test]
         fn return_wrong_type() {
             run_test("tests/typecheck/return_wrong_type.hay");
+        }
+
+        #[test]
+        fn try_non_result() {
+            run_test("tests/typecheck/try_non_result.hay");
+        }
+
+        #[test]
+        fn try_incompatible_err() {
+            run_test("tests/typecheck/try_incompatible_err.hay");
         }
     }
 

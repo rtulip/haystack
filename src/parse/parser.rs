@@ -832,6 +832,86 @@ impl<'src> Parser<'src> {
         }
     }
 
+    /// Try
+    ///
+    /// This directly gets expanded into:
+    /// ```
+    /// match {
+    ///     Result::Ok {}
+    ///     Result::Err { Result::Err return }
+    /// }
+    /// ```
+    fn parse_try_expr(&mut self) -> ParseExpr<'src> {
+        let token = self.matches(TokenKind::Keyword(Keyword::Try)).unwrap();
+
+        let result = ParamatarizedIdent {
+            base: Token {
+                kind: TokenKind::Ident("Result"),
+                lexeme: "Result",
+                loc: token.loc.clone(),
+            },
+            params: vec![],
+        };
+        let ok = ParamatarizedIdent {
+            base: Token {
+                kind: TokenKind::Ident("Ok"),
+                lexeme: "Ok",
+                loc: token.loc.clone(),
+            },
+            params: vec![],
+        };
+
+        let err = ParamatarizedIdent {
+            base: Token {
+                kind: TokenKind::Ident("Err"),
+                lexeme: "Err",
+                loc: token.loc.clone(),
+            },
+            params: vec![],
+        };
+
+        let result_ok = ParseType::Path(ParseTypePath {
+            path: vec![result.clone(), ok],
+        });
+        let result_err = ParseType::Path(ParseTypePath {
+            path: vec![result.clone(), err],
+        });
+
+        let match_expr = ParseMatchExpr {
+            cases: vec![
+                (
+                    result_ok,
+                    ParseExpr {
+                        kind: ParseExprKind::Block(vec![]),
+                        token: token.clone(),
+                    },
+                ),
+                (
+                    result_err.clone(),
+                    ParseExpr {
+                        kind: ParseExprKind::Block(vec![
+                            ParseExpr {
+                                kind: ParseExprKind::Enum(ParseEnumExpr { ty: result_err }),
+                                token: token.clone(),
+                            },
+                            ParseExpr {
+                                kind: ParseExprKind::Return,
+                                token: token.clone(),
+                            },
+                        ]),
+                        token: token.clone(),
+                    },
+                ),
+            ],
+            finally: None,
+        };
+
+        ParseExpr {
+            kind: ParseExprKind::Match(match_expr),
+            token,
+        }
+    }
+
     fn parse_expr(&mut self) -> Result<ParseExpr<'src>, HayError> {
         self.strip_whitespace();
         match &self.peek().kind {
@@ -849,6 +929,7 @@ impl<'src> Parser<'src> {
             TokenKind::Keyword(Keyword::While) => self.parse_while_expr(),
             TokenKind::Keyword(Keyword::SizeOf) => Ok(self.parse_sizeof_expr()),
             TokenKind::Keyword(Keyword::Return) => Ok(self.parse_return_expr()),
+            TokenKind::Keyword(Keyword::Try) => Ok(self.parse_try_expr()),
             TokenKind::Keyword(kw) => todo!("Parse {kw} expr"),
             TokenKind::Operator(Operator::Ampersand) => self.parse_take_ref_expr(),
             TokenKind::Operator(_) => Ok(self.parse_operator_expr()),

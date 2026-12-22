@@ -1,0 +1,22 @@
+fn can_fail(Result<u64 Str>) -> [Result<bool Str>] {
+    try
+    2 ==
+    Result::Ok
+}
+
+fn main() {
+
+    12345 Result::Ok can_fail match {
+        Result::Ok println
+        Result::Err println
+    }
+    2 Result::Ok can_fail match {
+        Result::Ok println
+        Result::Err println
+    }
+    "Error" Result::Err can_fail match {
+        Result::Ok println
+        Result::Err println
+    }
+
+}

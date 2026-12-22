@@ -1,0 +1,10 @@
+fn foo(bool) -> [u64 Str] if {
+    1 "Hello" return 
+} else {
+    2 "World" return
+}
+
+fn main() {
+    true foo println println
+    false foo println println
+}

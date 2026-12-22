@@ -1,0 +1,4 @@
+Error: [tests/typecheck/try_non_result.hay:2:5] Error: Incompatible Stacks at end of function
+    [Note]: Expected: [u64]
+    [Note]: Found   : [Result<T Str>::Err]
+    [Note]: Type `u64` is incompatible with `Result<T Str>::Err`

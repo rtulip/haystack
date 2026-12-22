@@ -1,0 +1,3 @@
+fn foo(Result<u64 Str>) -> [Result<u64 bool>] {
+    try Result::Ok
+}

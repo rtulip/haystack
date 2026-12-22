@@ -1,0 +1,7 @@
+fn foo() -> [u64] {
+    12345 return 
+}
+
+fn main() {
+    foo println
+}

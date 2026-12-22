@@ -1,0 +1,16 @@
+fn foo(bool) -> [u64] {
+    if {
+        12345 return
+    } else {
+        "foo"
+    }
+
+    drop 67890
+}
+
+fn main() {
+
+    false foo println
+    true foo println
+
+}

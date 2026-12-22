@@ -1,0 +1,22 @@
+fn can_fail(Result<u64 Str>) -> [Result<() Str>] {
+    match {
+        Result::Ok  { drop }
+        Result::Err { Result::Err return }
+    }
+
+    "Reached end of function" println
+    () Result::Ok
+}
+
+fn main() {
+
+    12345 Result::Ok can_fail match {
+        Result::Ok println
+        Result::Err println
+    }
+    "Error" Result::Err can_fail match {
+        Result::Ok println
+        Result::Err println
+    }
+
+}

@@ -1,0 +1,9 @@
+fn foo(u64) -> [u64] {
+
+    2 == if {
+        "foo" return
+    } else {
+        12345
+    }
+
+}

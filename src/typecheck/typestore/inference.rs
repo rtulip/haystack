@@ -88,6 +88,8 @@ where
             meta: meta.clone(),
         }
     }
+
+    #[cfg(test)]
     pub fn type_param_constrained(
         var: TypeVar,
         tid: TypeId,
@@ -100,6 +102,7 @@ where
             meta: meta.clone(),
         }
     }
+
     pub fn unbound_var(var: TypeVar, origin: &ConstraintOrigin, meta: &M) -> Self {
         Self {
             kind: InferenceErrorKind::UnboundVar(var),
@@ -152,6 +155,7 @@ where
         }
     }
 
+    #[allow(unused)]
     pub fn wrong_number_of_args(
         expected: Vec<TypeId>,
         found: Vec<TypeId>,

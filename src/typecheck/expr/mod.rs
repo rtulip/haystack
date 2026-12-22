@@ -1,8 +1,8 @@
-use std::{collections::HashMap, vec};
+use std::vec;
 
 use crate::typecheck::{
     typ::{
-        typ::{BuiltinType, Mutability},
+        typ::Mutability,
         type_id::TypeId,
     },
     typestore::MemberAccess,
@@ -71,15 +71,6 @@ pub enum PlaceProjection<'src> {
 pub struct Place<'src> {
     pub base: Var,
     pub projections: Vec<PlaceProjection<'src>>,
-}
-
-impl<'src> Place<'src> {
-    pub fn ident(var: Var) -> Self {
-        Self {
-            base: var,
-            projections: vec![],
-        }
-    }
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -194,16 +185,6 @@ impl<'src, Meta> Expr<'src, Meta> {
                     .map(|name| PlaceProjection::Named(*name))
                     .collect(),
             ),
-            meta,
-        }
-    }
-
-    pub fn ident(var: Var, meta: Meta) -> Expr<'src, Meta> {
-        Expr {
-            expr: ExprKind::Place(Place {
-                base: var,
-                projections: vec![],
-            }),
             meta,
         }
     }

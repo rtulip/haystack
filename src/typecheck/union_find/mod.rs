@@ -58,6 +58,7 @@ where
         &mut self.parents[root.into()].1
     }
 
+    #[allow(unused)]
     fn unify(&mut self, a: K, b: K) {
         let b = self.find_key(b);
         self.parents[b.into()].0 = self.find_key(a);

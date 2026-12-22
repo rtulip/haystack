@@ -1,10 +1,8 @@
 use std::{
     collections::{HashMap, HashSet},
     eprintln,
-    f32::consts::E,
     fmt::Debug,
     format,
-    panic::Location,
     todo, unreachable, write,
 };
 
@@ -12,18 +10,17 @@ use inference::InferenceStatus;
 
 use crate::typecheck::{
     constraint::Member,
-    expr::{self, PlaceProjection},
+    expr::PlaceProjection,
     typ::typ::{Stack, StackState},
 };
 use crate::{
-    error::HayError,
     typecheck::{
         constraint::{Constraint, ConstraintType},
         environment::{
             Coherence, Environment, InterfaceImpl, QualifiedInterfaceImpl, QualifiedType, Scheme,
             TypeClassId, TypePredicate, Variance,
         },
-        expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, Var},
+        expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place},
         typ::{
             typ::{
                 BuiltinType, EnumDef, EnumType, FunctionType, Mutability, PointerType, Projection,
@@ -47,6 +44,7 @@ pub trait MemberLookup {
 
 pub enum ImplResolution {
     Match(QualifiedInterfaceImpl),
+    #[allow(unused)]
     Assumed,
     Unmatched,
     Defer,
@@ -466,7 +464,7 @@ where
                         )
                     })
             }
-            Type::Variant(variant_type) => {
+            Type::Variant(_) => {
                 // TODO: We can consider the actual underlying type of the enum variant
                 // and check for a variance relation, but that sounds like it sucks at
                 // the moment. So I'll come back to this when I need to.
@@ -760,7 +758,7 @@ where
                 (unbound, Expr::block(exprs, (expr.meta.0, expr_tid)))
             }
             ExprKind::Type(tid) => {
-                let (mut ub, innertid) = self.substitute_one(tid);
+                let (ub, innertid) = self.substitute_one(tid);
                 unbound.extend(ub);
 
                 (unbound, Expr::typ(innertid, (expr.meta.0, expr_tid)))
@@ -887,72 +885,6 @@ where
             associated_types,
             predicates,
             coherence: i.coherence,
-        }
-    }
-
-    fn freshen_variant(
-        &mut self,
-        variant: &VariantType,
-        fresh: &mut HashMap<TypeVar, TypeId>,
-        meta: &M,
-    ) -> VariantType {
-        VariantType {
-            eid: variant.eid,
-            args: variant
-                .args
-                .iter()
-                .map(|tid| self.freshen_tid(*tid, fresh, meta))
-                .collect(),
-            variant: variant.variant,
-        }
-    }
-
-    fn freshen_enum(
-        &mut self,
-        e: &EnumType,
-        fresh: &mut HashMap<TypeVar, TypeId>,
-        meta: &M,
-    ) -> EnumType {
-        EnumType {
-            eid: e.eid,
-            args: e
-                .args
-                .iter()
-                .map(|tid| self.freshen_tid(*tid, fresh, meta))
-                .collect(),
-        }
-    }
-
-    fn freshen_struct(
-        &mut self,
-        s: &StructType,
-        fresh: &mut HashMap<TypeVar, TypeId>,
-        meta: &M,
-    ) -> StructType {
-        StructType {
-            sid: s.sid,
-            args: s
-                .args
-                .iter()
-                .map(|tid| self.freshen_tid(*tid, fresh, meta))
-                .collect(),
-        }
-    }
-
-    fn freshen_projection(
-        &mut self,
-        p: &Projection,
-        fresh: &mut HashMap<TypeVar, TypeId>,
-        meta: &M,
-    ) -> Projection {
-        Projection {
-            cid: p.cid,
-            args: p
-                .args
-                .iter()
-                .map(|tid| self.freshen_tid(*tid, fresh, meta))
-                .collect(),
-            idx: p.idx,
         }
     }
 
@@ -1207,7 +1139,7 @@ where
                     None => unreachable!(),
                 }
             }
-            PlaceProjection::Indexed(idx, access) => return tid,
+            PlaceProjection::Indexed(_, _) => return tid,
         };
 
         *projection = proj;
@@ -1691,16 +1623,13 @@ where
         }
     }
 
-    fn get_direct_member_from_idx<'src, Lookup>(
+    fn get_direct_member_from_idx<'src>(
         &mut self,
         tid: TypeId,
         idx: usize,
-        lookup: &Lookup,
-        meta: &M,
     ) -> Result<Option<MemberInfo>, InferenceError<M>>
     where
         M: Debug + Clone + PartialEq + Eq,
-        Lookup: MemberLookup,
     {
         match self.get(tid).unwrap() {
             Type::TypeVar(_) => Ok(None),
@@ -1743,19 +1672,16 @@ where
         }
     }
 
-    fn get_member_from_idx<'src, Lookup>(
+    fn get_member_from_idx<'src>(
         &mut self,
         tid: TypeId,
         idx: usize,
-        lookup: &Lookup,
-        meta: &M,
     ) -> Result<Option<MemberInfo>, InferenceError<M>>
     where
         M: Debug + Clone + PartialEq + Eq,
-        Lookup: MemberLookup,
     {
         match self.get(tid).unwrap() {
-            Type::Pointer(p) => match self.get_direct_member_from_idx(p.tid, idx, lookup, meta)? {
+            Type::Pointer(p) => match self.get_direct_member_from_idx(p.tid, idx)? {
                 Some(info) => Ok(Some(MemberInfo {
                     idx: info.idx,
                     tid: info.tid,
@@ -1763,7 +1689,7 @@ where
                 })),
                 None => Ok(None),
             },
-            _ => self.get_direct_member_from_idx(tid, idx, lookup, meta),
+            _ => self.get_direct_member_from_idx(tid, idx),
         }
     }
 
@@ -2086,7 +2012,7 @@ where
                 let t_tid = self.intern(Type::TypeVar(tyvar));
                 let ty_t_tid = self
                     .metatype(env, t_tid, None, &expr.meta)
-                    .map_err(|kind| todo!())?;
+                    .map_err(|_| todo!())?;
 
                 let func = FunctionType {
                     input: vec![ty_t_tid],
@@ -2845,7 +2771,7 @@ where
                 })
             }
             (Type::Function(left), Type::Function(right)) => {
-                if (left.input.len() != right.input.len()) {
+                if left.input.len() != right.input.len() {
                     return Err(InferenceErrorKind::TypesIncompatible {
                         expected: left_tid,
                         found: right_tid,
@@ -2915,7 +2841,7 @@ where
         let mut status = InferenceStatus::Solved;
 
         for ((variance, sub_tid), super_tid) in variances.iter().zip(sub_args).zip(super_args) {
-            let tid = match variance {
+            match variance {
                 Variance::Covariant => {
                     match self.check_subtype(env, *sub_tid, *super_tid, origin, meta)? {
                         InferenceStatus::Defer => status = InferenceStatus::Defer,
@@ -3049,10 +2975,10 @@ where
 
                 match (sub_f.output, super_f.output) {
                     (StackState::Unreachable, _) => (),
-                    (StackState::Reachable(type_ids), StackState::Unreachable) => todo!(),
+                    (StackState::Reachable(_), StackState::Unreachable) => todo!(),
 
                     (StackState::Reachable(sub), StackState::Reachable(sup)) => {
-                        if (sub.len() != sup.len()) {
+                        if sub.len() != sup.len() {
                             todo!("Incompatible output arity")
                         }
 
@@ -3673,7 +3599,7 @@ where
                         }
                     }
                     Member::Idx(idx) => {
-                        match self.get_member_from_idx(base_tid, *idx, lookup, &constraint.meta)? {
+                        match self.get_member_from_idx(base_tid, *idx)? {
                             Some(info) => {
                                 let c = Constraint::new(
                                     ConstraintType::Equal(info.tid, member_tid),
@@ -4061,7 +3987,7 @@ where
             Type::Tuple(tids) => tids.iter().any(|tid| self.is_free(tid)),
             Type::Variant(v) => v.args.iter().any(|tid| self.is_free(tid)),
             Type::Type(tid) => self.is_free(tid),
-            Type::Projection(p) => true,
+            Type::Projection(_) => true,
         }
     }
 

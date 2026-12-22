@@ -6,17 +6,11 @@ use std::{
 };
 
 use crate::{
-    error::HayError,
-    lex::{
-        base,
-        scanner::Scanner,
-        token::{
-            Intrinsic, Keyword, Loc,
-            Marker::{self, LeftParen},
-            Operator, Token, TokenKind,
+    error::HayError, lex::{
+        scanner::Scanner, token::{
+            Keyword, Marker, Operator, Token, TokenKind,
         },
-    },
-    parser::{
+    }, parser::{
         argument::Argument,
         expr::{ParseEnumExpr, ParseExpr, ParseExprKind, ParseMatchExpr, ParsePlace},
         signature::Signature,
@@ -27,7 +21,6 @@ use crate::{
         },
         typ::{ParamatarizedIdent, ParseType, ParseTypePath},
     },
-    typecheck::expr::Expr,
 };
 
 use super::{
@@ -128,7 +121,7 @@ impl<'src> Parser<'src> {
     // [< ParseType* >]?
     fn parse_type_param_list(&mut self) -> Result<Vec<ParseType<'src>>, HayError> {
         self.strip_whitespace();
-        let Ok(open) = self.matches(TokenKind::Operator(Operator::LessThan)) else {
+        let Ok(_) = self.matches(TokenKind::Operator(Operator::LessThan)) else {
             return Ok(vec![]);
         };
 
@@ -159,7 +152,7 @@ impl<'src> Parser<'src> {
             }
         } else {
             // Consume an optional `.`
-            self.matches(TokenKind::Marker(Marker::Dot));
+            let _ = self.matches(TokenKind::Marker(Marker::Dot));
 
             if let Ok(token) = self.matches(TokenKind::Whitespace) {
                 return Err(HayError::new(
@@ -195,7 +188,7 @@ impl<'src> Parser<'src> {
             let base = self.expect(TokenKind::ident())?;
             let params = self.parse_type_param_list()?;
             match self.matches(TokenKind::Marker(Marker::DoubleColon)) {
-                Ok(dc) => path.push(ParamatarizedIdent { base, params }),
+                Ok(_) => path.push(ParamatarizedIdent { base, params }),
                 Err(_) => {
                     if path.is_empty() {
                         return Ok(ParseType::Simple(ParamatarizedIdent { base, params }));
@@ -209,7 +202,7 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_tuple_type(&mut self) -> Result<ParseType<'src>, HayError> {
-        let start = self.matches(TokenKind::Marker(Marker::LeftParen)).unwrap();
+        self.matches(TokenKind::Marker(Marker::LeftParen)).unwrap();
 
         let mut types = vec![];
         while let Some(ty) = self.parse_type()? {
@@ -281,7 +274,7 @@ impl<'src> Parser<'src> {
 
     fn parse_function_arguments(&mut self) -> Result<Vec<Argument<'src>>, HayError> {
         self.strip_whitespace();
-        let open = self.expect(TokenKind::Marker(Marker::LeftParen))?;
+        self.expect(TokenKind::Marker(Marker::LeftParen))?;
 
         let args = self.parse_argument_list()?;
 
@@ -396,7 +389,7 @@ impl<'src> Parser<'src> {
         self.expect(TokenKind::Marker(Marker::DoubleColon))?;
         let variant = self.expect(TokenKind::ident())?;
 
-        let mut path = vec![
+        let path = vec![
             ParamatarizedIdent {
                 base: base.clone(),
                 params,
@@ -543,7 +536,7 @@ impl<'src> Parser<'src> {
             self.expect(TokenKind::Marker(Marker::Dot))?;
         } else {
             // optional `&.x` support
-            self.matches(TokenKind::Marker(Marker::Dot));
+            let _ = self.matches(TokenKind::Marker(Marker::Dot));
         }
 
         let (place, _) = self.parse_place()?;
@@ -603,7 +596,7 @@ impl<'src> Parser<'src> {
         let start = self.expect(TokenKind::Keyword(Keyword::If)).unwrap();
 
         self.strip_whitespace();
-        let then_open = self.expect(TokenKind::Marker(Marker::LeftBrace))?;
+        self.expect(TokenKind::Marker(Marker::LeftBrace))?;
         let mut then = vec![];
 
         loop {
@@ -634,7 +627,7 @@ impl<'src> Parser<'src> {
                             break;
                         }
 
-                        if (self.is_at_end()) {
+                        if self.is_at_end() {
                             todo!("Error")
                         }
 
@@ -649,7 +642,7 @@ impl<'src> Parser<'src> {
                             break token;
                         }
 
-                        if (self.is_at_end()) {
+                        if self.is_at_end() {
                             todo!("Error")
                         }
 
@@ -665,7 +658,7 @@ impl<'src> Parser<'src> {
                             break;
                         }
 
-                        if (self.is_at_end()) {
+                        if self.is_at_end() {
                             todo!("Error")
                         }
 
@@ -888,14 +881,14 @@ impl<'src> Parser<'src> {
         }))
     }
 
-    fn parse_struct(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
+    fn parse_struct(&mut self) -> Result<Statememt<'src>, HayError> {
         self.strip_whitespace();
         let name = self.expect(TokenKind::ident())?;
 
         let params = self.parse_type_param_list()?;
 
         self.strip_whitespace();
-        let open = self.expect(TokenKind::Marker(Marker::LeftBrace))?;
+        self.expect(TokenKind::Marker(Marker::LeftBrace))?;
 
         let mut members = vec![];
         while let Some(ty) = self.parse_type()? {
@@ -918,14 +911,14 @@ impl<'src> Parser<'src> {
         }))
     }
 
-    fn parse_enum(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
+    fn parse_enum(&mut self) -> Result<Statememt<'src>, HayError> {
         self.strip_whitespace();
         let name = self.expect(TokenKind::ident())?;
 
         let params = self.parse_type_param_list()?;
 
         self.strip_whitespace();
-        let open = self.expect(TokenKind::Marker(Marker::LeftBrace))?;
+        self.expect(TokenKind::Marker(Marker::LeftBrace))?;
 
         let mut variants = vec![];
         while let Some(ty) = self.parse_type()? {
@@ -967,7 +960,7 @@ impl<'src> Parser<'src> {
         }))
     }
 
-    fn parse_interface(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
+    fn parse_interface(&mut self) -> Result<Statememt<'src>, HayError> {
         self.strip_whitespace();
 
         let name = self.expect(TokenKind::ident())?;
@@ -1038,7 +1031,7 @@ impl<'src> Parser<'src> {
         Ok(predicates)
     }
 
-    fn parse_impl(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
+    fn parse_impl(&mut self) -> Result<Statememt<'src>, HayError> {
         let params = self.parse_type_param_list()?;
         self.strip_whitespace();
         let name = self.expect(TokenKind::ident())?;
@@ -1088,7 +1081,7 @@ impl<'src> Parser<'src> {
         }))
     }
 
-    fn parse_include(&mut self, start: Token<'src>) -> Result<(), HayError> {
+    fn parse_include(&mut self) -> Result<(), HayError> {
         self.strip_whitespace();
         let path = self.expect(TokenKind::string())?;
         let path_lexeme = &path.lexeme[1..path.lexeme.len() - 1];
@@ -1120,7 +1113,7 @@ impl<'src> Parser<'src> {
         self.strip_whitespace();
 
         match self.matches(TokenKind::Keyword(Keyword::As)) {
-            Ok(token) => Ok(Some(ident)),
+            Ok(_) => Ok(Some(ident)),
             Err(_) => {
                 self.tokens.push(ident);
                 Ok(None)
@@ -1193,7 +1186,7 @@ impl<'src> Parser<'src> {
         Ok(Statememt::ExternConst(ExternConst { ty, name, alias }))
     }
 
-    fn parse_extern_statement(&mut self, start: Token<'src>) -> Result<Statememt<'src>, HayError> {
+    fn parse_extern_statement(&mut self) -> Result<Statememt<'src>, HayError> {
         self.strip_whitespace();
 
         let token = self.peek();
@@ -1220,26 +1213,26 @@ impl<'src> Parser<'src> {
                 self.statements.push(stmt);
             }
             TokenKind::Keyword(Keyword::Struct) => {
-                let stmt = self.parse_struct(token)?;
+                let stmt = self.parse_struct()?;
                 self.statements.push(stmt);
             }
             TokenKind::Keyword(Keyword::Enum) => {
-                let stmt = self.parse_enum(token)?;
+                let stmt = self.parse_enum()?;
                 self.statements.push(stmt);
             }
             TokenKind::Keyword(Keyword::Interface) => {
-                let stmt = self.parse_interface(token)?;
+                let stmt = self.parse_interface()?;
                 self.statements.push(stmt);
             }
             TokenKind::Keyword(Keyword::Impl) => {
-                let stmt = self.parse_impl(token)?;
+                let stmt = self.parse_impl()?;
                 self.statements.push(stmt);
             }
             TokenKind::Keyword(Keyword::Extern) => {
-                let stmt = self.parse_extern_statement(token)?;
+                let stmt = self.parse_extern_statement()?;
                 self.statements.push(stmt);
             }
-            TokenKind::Keyword(Keyword::Include) => self.parse_include(token)?,
+            TokenKind::Keyword(Keyword::Include) => self.parse_include()?,
             TokenKind::EoF => (),
             kind => {
                 return Err(HayError::new(

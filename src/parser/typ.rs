@@ -1,5 +1,3 @@
-use std::fmt::Display;
-
 use crate::{lex::token::Token, parser::signature::Signature};
 #[derive(Debug, Clone)]
 pub struct ParamatarizedIdent<'src> {
@@ -25,7 +23,7 @@ impl<'src> ParseType<'src> {
         match self {
             ParseType::Simple(ident) => ident.base.clone(),
             ParseType::Path(p) => p.path[0].base.clone(),
-            ParseType::Pointer { inner, mutable } => todo!(),
+            ParseType::Pointer { .. } => todo!(),
             ParseType::Tuple(_) => todo!(),
             ParseType::Function(token, _) => token.clone(),
         }

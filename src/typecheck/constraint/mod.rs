@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, fmt::Debug};
+use std::fmt::Debug;
 
 use crate::typecheck::{
     environment::TypePredicate,
@@ -6,7 +6,6 @@ use crate::typecheck::{
         typ::{Stack, StackState},
         type_id::TypeId,
     },
-    typestore::inference::InferenceError,
 };
 
 use super::{expr::Var, typ::typ::Mutability};
@@ -69,7 +68,6 @@ pub enum ConstraintOrigin {
     EnumDef,
     UnboundVarInBody,
     ConflictingImpls,
-    ImplsMustMatch,
     IfCondition,
     TypeInstance(TypeId),
     NamedMemberAccess(TypeId),

@@ -169,7 +169,7 @@ impl<'src> Scanner<'src> {
             }
             '&' => self.add_token(TokenKind::Operator(Operator::Ampersand)),
             '|' => {
-                if (self.matches('>')) {
+                if self.matches('>') {
                     self.add_token(TokenKind::Operator(Operator::Read))
                 } else if self.matches('<') {
                     self.add_token(TokenKind::Operator(Operator::Write))
@@ -238,7 +238,7 @@ impl<'src> Scanner<'src> {
     }
 
     fn char(&mut self) -> Result<(), HayError> {
-        let mut c = self.advance();
+        let c = self.advance();
 
         if c == '\\' {
             match self.advance() {
@@ -318,7 +318,7 @@ impl<'src> Scanner<'src> {
         .contains(&self.peek(0))
             && !self.is_at_end()
         {
-            if (self.peek(0) == '.') {
+            if self.peek(0) == '.' {
                 let prefix = &self.source[self.start..self.current];
                 if let Some(kw) = keywords.get(prefix) {
                     self.add_token(kw.clone());

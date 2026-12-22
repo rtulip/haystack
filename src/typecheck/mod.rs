@@ -1,8 +1,6 @@
 use std::{
     assert_eq,
     collections::{HashMap, HashSet},
-    dbg, eprintln,
-    fmt::Pointer,
     format, todo, unreachable, vec,
 };
 
@@ -71,7 +69,9 @@ struct TypeInfo<'src> {
 }
 
 struct VarInfo<'src> {
+    #[allow(unused)]
     name: &'src str,
+    #[allow(unused)]
     token: Token<'src>,
 }
 
@@ -192,7 +192,7 @@ impl<'src> InterfaceInfo<'src> {
         self.associated_types
             .iter()
             .enumerate()
-            .find(|(idx, ty_name)| ty == **ty_name)
+            .find(|(_, ty_name)| ty == **ty_name)
             .map(|(idx, _)| (self.cid, idx))
     }
 }
@@ -384,7 +384,7 @@ impl<'src> TypeCheck<'src> {
         };
 
         let var = self.env.fresh_var();
-        if let Some((var, tok)) = insert_fn(&mut self.scope, token.lexeme, var, token.clone()) {
+        if let Some((_, tok)) = insert_fn(&mut self.scope, token.lexeme, var, token.clone()) {
             return Err(HayError::new(
                 format!("`{}` already defined", token.lexeme),
                 token.loc.clone(),
@@ -415,7 +415,7 @@ impl<'src> TypeCheck<'src> {
     ) -> Result<TypeVar, HayError> {
         let tid = self.typestore.intern(Type::TypeVar(tyvar));
 
-        if let Some((tid, tok)) = self
+        if let Some((_, tok)) = self
             .scope
             .insert_tid(token.lexeme.into(), tid, token.clone())
         {
@@ -553,7 +553,7 @@ impl<'src> TypeCheck<'src> {
     }
 
     fn get_projection_tid(&mut self, path: &ParseTypePath<'src>) -> Result<TypeId, HayError> {
-        if (path.path.len() != 2) {
+        if path.path.len() != 2 {
             todo!()
         }
 
@@ -1126,18 +1126,12 @@ impl<'src> TypeCheck<'src> {
             }
             (
                 ConstraintOrigin::OutputSubtyping { expected, found },
-                InferenceErrorKind::TypesIncompatible {
-                    expected: expected_tid,
-                    found: found_tid,
-                },
+                InferenceErrorKind::TypesIncompatible { .. },
             ) if expected.len() != found.len() => {
                 let diff = (expected.len() as isize) - (found.len() as isize);
 
                 let expected = self.format_stack(&expected, '[', ']');
                 let found = self.format_stack(&found, '[', ']');
-
-                let expected_ty = self.format_tid(expected_tid);
-                let incompatible_ty = self.format_tid(found_tid);
 
                 let e = HayError::new(
                     format!("Incompatible Stacks at end of function"),
@@ -1195,18 +1189,8 @@ impl<'src> TypeCheck<'src> {
                 .with_hint("Overlapping implementations cannot override default functions")
             }
             (
-                ConstraintOrigin::ImplsMustMatch,
-                InferenceErrorKind::TypesIncompatible { expected, found },
-            ) => HayError::new(
-                format!("Incompatible function signature for `{}`", e.meta.lexeme),
-                e.meta.loc,
-            )
-            .with_hint(format!("Expected: {}", self.format_tid(expected)))
-            .with_hint(format!("Found   : {}", self.format_tid(found))),
-            (
-                ConstraintOrigin::Branching {
-                    fresh_stack,
-                    stacks,
+                ConstraintOrigin::Branching {                    
+                    stacks, ..
                 },
                 InferenceErrorKind::TypesIncompatible { expected, found },
             ) => {
@@ -1228,7 +1212,7 @@ impl<'src> TypeCheck<'src> {
             }
             (
                 ConstraintOrigin::FunctionCall { input, expected },
-                InferenceErrorKind::TypeParameterConstrained { var, tid },
+                InferenceErrorKind::TypeParameterConstrained { var, .. },
             ) => {
                 let var = self.typestore.intern(Type::TypeVar(var));
 
@@ -1247,7 +1231,7 @@ impl<'src> TypeCheck<'src> {
                 .with_hint(format!("Found   : {}", self.format_stack(&input, '[', ']')))
             }
             (
-                ConstraintOrigin::FunctionCall { input, expected },
+                ConstraintOrigin::FunctionCall { .. },
                 InferenceErrorKind::PredicateNotMet { cid, args },
             ) => HayError::new(
                 format!(
@@ -1296,7 +1280,7 @@ impl<'src> TypeCheck<'src> {
             ),
             (
                 ConstraintOrigin::OutputUnreachable,
-                InferenceErrorKind::UnreachableStateReached { stack },
+                InferenceErrorKind::UnreachableStateReached { .. },
             ) => HayError::new(
                 format!(
                     "Reached end of function `{}` which shouldn't return",
@@ -1306,8 +1290,8 @@ impl<'src> TypeCheck<'src> {
             ),
             (
                 ConstraintOrigin::Branching {
-                    fresh_stack,
                     stacks,
+                    ..
                 },
                 InferenceErrorKind::JoinArity,
             ) => {
@@ -1485,9 +1469,9 @@ impl<'src> TypeCheck<'src> {
         func: &FunctionDefinition<'src>,
     ) -> Result<(Var, TypedFunction<'src>), HayError> {
         self.scope.new_scope();
-        let vars = self.bindings.get(&func.name).cloned().unwrap();
+        self.bindings.get(&func.name).cloned().unwrap();
 
-        let params = self.rebind_params(&func.name, &func.params)?;
+        self.rebind_params(&func.name, &func.params)?;
 
         let expr = self.desugar_bindings(&func.name, &func.signature.input, &func.expr)?;
         let f = self
@@ -1678,7 +1662,7 @@ impl<'src> TypeCheck<'src> {
         let mut fn_lookup = InterfaceFnsLookup::new();
         for func in funcs {
             self.scope.new_scope();
-            self.rebind_params(&func.name, &func.params);
+            self.rebind_params(&func.name, &func.params)?;
             let tid = self.get_function_tid(&func.signature)?;
             if fn_lookup
                 .insert(
@@ -1863,7 +1847,7 @@ impl<'src> TypeCheck<'src> {
         &mut self,
         iface_impl: &ParseInterfaceImpl<'src>,
     ) -> Result<(), HayError> {
-        let Some(mut info) = self.scope.get_cid(iface_impl.name.lexeme).cloned() else {
+        let Some(info) = self.scope.get_cid(iface_impl.name.lexeme).cloned() else {
             todo!()
         };
 
@@ -1909,14 +1893,14 @@ impl<'src> TypeCheck<'src> {
         name: &'src str,
         args: Vec<TypeId>,
     ) -> Result<HashMap<TypeVar, TypeId>, HayError> {
-        let Some((var, origin)) = self.scope.get_var(&name) else {
+        let Some((var, _origin)) = self.scope.get_var(&name) else {
             todo!()
         };
         let Some(scheme) = self.env.get_var(&var) else {
             todo!()
         };
 
-        if (scheme.vars.len() != args.len()) {
+        if scheme.vars.len() != args.len() {
             todo!()
         }
 
@@ -1960,7 +1944,6 @@ impl<'src> TypeCheck<'src> {
             )
             .with_hint(format!("Expected: {}", self.format_tid(expected_tid)))
             .with_hint(format!("Found   : {}", self.format_tid(tid))));
-            todo!()
         }
 
         Ok(())
@@ -1998,7 +1981,7 @@ impl<'src> TypeCheck<'src> {
         for (name, fn_info) in info.fns {
             self.scope.new_scope();
 
-            let mut params = self.add_params_to_scope(&fn_info.params, &fn_info.token)?;
+            self.add_params_to_scope(&fn_info.params, &fn_info.token)?;
             let mut args = vec![];
             for ty in &fn_info.params {
                 args.push(self.get_tid(ty)?);
@@ -2273,8 +2256,8 @@ impl<'src> TypeCheck<'src> {
     ) -> Result<(), HayError> {
         for statement in statements {
             match statement {
-                Statememt::StructDefinition(s) => (),
-                Statememt::EnumDefinition(e) => (),
+                Statememt::StructDefinition(_) => (),
+                Statememt::EnumDefinition(_) => (),
                 Statememt::FunctionDefinition(func) => {
                     let (var, func) = self.type_check_function_def(func)?;
                     world.add_func(var, func);
@@ -2306,7 +2289,7 @@ impl<'src> TypeCheck<'src> {
     }
 
     pub fn build_world(
-        mut statements: Vec<Statememt<'src>>,
+        statements: Vec<Statememt<'src>>,
     ) -> Result<
         (
             TypedWorld<'src>,
@@ -2330,7 +2313,9 @@ impl<'src> TypeCheck<'src> {
 
 #[derive(Default)]
 pub struct TypedInterfaceImpl {
+    #[allow(unused)]
     args: Vec<TypeId>,
+    #[allow(unused)]
     associated_types: Vec<TypeId>,
     fn_map: HashMap<Var, Var>,
 }
@@ -2410,14 +2395,12 @@ impl<'a, 'src> MonoContext<'a, 'src> {
                 }
                 Type::Struct(s) => {
                     let s = s.clone();
-                    let args: Vec<_> = s
+                    s
                         .args
                         .iter()
-                        .map(|tid| {
+                        .for_each(|tid| {
                             concrete.extend(self.request_type_inner(*tid, substitutions));
-                            self.typestore.replace(*tid, substitutions)
-                        })
-                        .collect();
+                        });
 
                     let members = self.typestore.get_struct_members(s.clone());
                     members.into_iter().for_each(|tid| {
@@ -2425,14 +2408,12 @@ impl<'a, 'src> MonoContext<'a, 'src> {
                     });
                 }
                 Type::Enum(e) => {
-                    let args: Vec<_> = e
+                    e
                         .args
                         .iter()
-                        .map(|tid| {
+                        .for_each(|tid| {
                             concrete.extend(self.request_type_inner(*tid, substitutions));
-                            self.typestore.replace(*tid, substitutions)
-                        })
-                        .collect();
+                        });
                     let variants = self.typestore.get_enum_variants(e.eid, e.args.clone());
                     variants.into_iter().for_each(|tid| {
                         if let Some(tid) = tid {
@@ -2770,7 +2751,7 @@ impl<'src> TypedWorld<'src> {
     }
 
     pub fn monomorphize(
-        mut self,
+        self,
         typestore: &mut TypeStore<Token<'src>>,
         env: &mut Environment,
         entry: Var,
@@ -2818,11 +2799,10 @@ mod tests {
     use super::typ::type_id::StructId;
 
     const META: () = ();
-    const ORIGIN: ConstraintOrigin = ConstraintOrigin::ConflictingImpls;
     const LOOKUP: () = ();
 
     impl MemberLookup for () {
-        fn get_member_idx(&self, sid: StructId, member: &str) -> Option<usize> {
+        fn get_member_idx(&self, _sid: StructId, _member: &str) -> Option<usize> {
             None
         }
     }
@@ -2847,7 +2827,7 @@ mod tests {
             [typevar],
             [],
             Expr::block(
-                [Expr::bind(t, ()), Expr::ident(t, ()), Expr::ident(t, ())],
+                [Expr::bind(t, ()), Expr::place(t, vec![], ()), Expr::place(t, vec![], ())],
                 (),
             ),
         );
@@ -2875,7 +2855,7 @@ mod tests {
             [tid, tid],
             [typevar],
             [],
-            Expr::block([Expr::bind(t, ()), Expr::ident(t, ()), Expr::u8(0, ())], ()),
+            Expr::block([Expr::bind(t, ()), Expr::place(t, vec![], ()), Expr::u8(0, ())], ()),
         );
 
         let rigid = typestore.intern(Type::RigidTypeVar(typevar));
@@ -2929,7 +2909,7 @@ mod tests {
             [u8_tid, u8_tid],
             [],
             [],
-            Expr::block([Expr::u8(0, ()), Expr::ident(dup, ())], ()),
+            Expr::block([Expr::u8(0, ()), Expr::place(dup, vec![], ())], ()),
         );
 
         let f = test.type_check(&mut typestore, &env, &LOOKUP);
@@ -2962,7 +2942,7 @@ mod tests {
         env.bind_scheme(gt, gt_scheme);
 
         // Manually create the body of the expression.
-        let expr = Expr::block([Expr::u8(0, ()), Expr::u8(0, ()), Expr::ident(gt, ())], ());
+        let expr = Expr::block([Expr::u8(0, ()), Expr::u8(0, ()), Expr::place(gt, vec![], ())], ());
 
         let stack = vec![];
         let target = vec![bool_tid].into();
@@ -2996,7 +2976,7 @@ mod tests {
         env.bind_scheme(foo, foo_scheme);
 
         // Manually create the body of the expression.
-        let expr = Expr::ident(foo, ());
+        let expr = Expr::place(foo, vec![], ());
 
         let stack = vec![];
         let target = vec![].into();
@@ -3038,8 +3018,8 @@ mod tests {
                 [
                     Expr::bind(b, ()),
                     Expr::bind(a, ()),
-                    Expr::ident(b, ()),
-                    Expr::ident(a, ()),
+                    Expr::place(b, vec![], ()),
+                    Expr::place(a, vec![], ()),
                 ],
                 (),
             ),
@@ -3071,8 +3051,8 @@ mod tests {
                 [
                     Expr::bind(b, ()),
                     Expr::bind(a, ()),
-                    Expr::ident(a, ()),
-                    Expr::ident(b, ()),
+                    Expr::place(a, vec![], ()),
+                    Expr::place(b, vec![], ()),
                 ],
                 (),
             ),
@@ -3123,7 +3103,7 @@ mod tests {
             [],
             [],
             [],
-            Expr::block([Expr::ident(foo, ()), Expr::ident(drop, ())], ()),
+            Expr::block([Expr::place(foo, vec![], ()), Expr::place(drop, vec![], ())], ()),
         );
 
         assert!(matches!(
@@ -3165,9 +3145,9 @@ mod tests {
             Expr::block(
                 [
                     Expr::u8(0, ()),
-                    Expr::ident(dup, ()),
+                    Expr::place(dup, vec![], ()),
                     Expr::bool(true, ()),
-                    Expr::ident(dup, ()),
+                    Expr::place(dup, vec![], ()),
                 ],
                 (),
             ),
@@ -3203,7 +3183,7 @@ mod tests {
         let mut typestore = TypeStore::new();
         let env = Environment::new();
 
-        let x = Place::ident(Var(0));
+        let x = Place{ base: Var(0), projections: vec![] };
 
         let u8_tid = typestore.intern(Type::u8());
         let u8_const_ptr = Type::Pointer(PointerType {
@@ -3235,7 +3215,7 @@ mod tests {
         let mut typestore = TypeStore::new();
         let mut env = Environment::new();
 
-        let dup = Place::ident(Var(0));
+        let dup = Place{ base: Var(0), projections: vec![] };
         let dup_tyvar = typestore.fresh_type_var();
         let dup_t_tid = typestore.intern(Type::TypeVar(dup_tyvar));
         let dup_tid = typestore.intern(Type::Function(FunctionType {
@@ -3268,7 +3248,7 @@ mod tests {
         let mut typestore = TypeStore::new();
         let mut env = Environment::new();
 
-        let f = Place::ident(Var(0));
+        let f = Place{ base: Var(0), projections: vec![] };
         let func_tid = typestore.function(FunctionType {
             input: vec![],
             output: vec![].into(),
@@ -3304,7 +3284,7 @@ mod tests {
 
         let u8_tid = typestore.intern(Type::u8());
         let bool_tid = typestore.intern(Type::bool());
-        let f = Place::ident(Var(0));
+        let f = Place{ base: Var(0), projections: vec![] };
         let func_tid = typestore.function(FunctionType {
             input: vec![u8_tid],
             output: vec![].into(),
@@ -3387,7 +3367,7 @@ mod tests {
         let foo_scheme = Scheme::new([t_typevar], foo_tid, []);
         env.bind_scheme(foo, foo_scheme);
 
-        let test = Function::new([t_tid], [t_ptr_tid], [t_typevar], [], Expr::ident(foo, ()));
+        let test = Function::new([t_tid], [t_ptr_tid], [t_typevar], [], Expr::place(foo, vec![], ()));
 
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
@@ -3415,7 +3395,7 @@ mod tests {
             [],
             [],
             [],
-            Expr::ident(take_const_ptr, ()),
+            Expr::place(take_const_ptr, vec![], ()),
         );
 
         assert!(test1.type_check(&mut typestore, &env, &LOOKUP).is_ok());
@@ -3436,7 +3416,7 @@ mod tests {
             [u8_const_ptr_tid],
             [],
             [],
-            Expr::block([Expr::ident(identity, ()), Expr::ident(identity, ())], ()),
+            Expr::block([Expr::place(identity, vec![], ()), Expr::place(identity, vec![], ())], ()),
         );
         assert!(test2.type_check(&mut typestore, &env, &LOOKUP).is_ok());
 
@@ -3485,7 +3465,7 @@ mod tests {
             [u8_tid],
             [],
             [],
-            Expr::block([Expr::typ(u8_t_tid, ()), Expr::ident(sizeof, ())], ()),
+            Expr::block([Expr::typ(u8_t_tid, ()), Expr::place(sizeof, vec![], ())], ()),
         );
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
@@ -3527,7 +3507,7 @@ mod tests {
             [u8_t_tid],
             [],
             [],
-            Expr::block([Expr::u8(0, ()), Expr::ident(type_of, ())], ()),
+            Expr::block([Expr::u8(0, ()), Expr::place(type_of, vec![], ())], ()),
         );
 
         assert!(call_type_of
@@ -3568,7 +3548,7 @@ mod tests {
 
         let u8_tid = typestore.intern(Type::u8());
 
-        let test = Function::new([u8_tid], [], [], [], Expr::ident(Var(0), ()));
+        let test = Function::new([u8_tid], [], [], [], Expr::place(Var(0), vec![],  ()));
         assert_eq!(
             test.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3631,7 +3611,7 @@ mod tests {
         );
         env.bind_scheme(bar, bar_scheme);
 
-        let test = Function::new([u8_tid], [], [], [], Expr::ident(Var(0), ()));
+        let test = Function::new([u8_tid], [], [], [], Expr::place(Var(0), vec![], ()));
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
 
@@ -3720,10 +3700,10 @@ mod tests {
         let bool_tid = typestore.intern(Type::bool());
         let bool_ptr_tid = typestore.pointer(bool_tid, Mutability::Const);
 
-        let test = Function::new([u8_ptr_tid], [bool_ptr_tid], [], [], Expr::ident(cast, ()));
+        let test = Function::new([u8_ptr_tid], [bool_ptr_tid], [], [], Expr::place(cast,vec![],  ()));
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
 
-        let test = Function::new([u8_tid], [bool_ptr_tid], [], [], Expr::ident(cast, ()));
+        let test = Function::new([u8_tid], [bool_ptr_tid], [], [], Expr::place(cast,vec![],  ()));
         assert_eq!(
             test.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3737,7 +3717,7 @@ mod tests {
             ))
         );
 
-        let test = Function::new([u8_ptr_tid], [bool_tid], [], [], Expr::ident(cast, ()));
+        let test = Function::new([u8_ptr_tid], [bool_tid], [], [], Expr::place(cast, vec![], ()));
         assert_eq!(
             test.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3817,10 +3797,10 @@ mod tests {
         let print = Var(0);
         env.bind_scheme(print, print_scheme);
 
-        let u8_print = Function::new([u8_tid], [], [], [], Expr::ident(print, ()));
+        let u8_print = Function::new([u8_tid], [], [], [], Expr::place(print, vec![], ()));
         assert!(u8_print.type_check(&mut typestore, &env, &LOOKUP).is_ok());
 
-        let bool_print = Function::new([bool_tid], [], [], [], Expr::ident(print, ()));
+        let bool_print = Function::new([bool_tid], [], [], [], Expr::place(print, vec![], ()));
         assert_eq!(
             bool_print.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3834,12 +3814,12 @@ mod tests {
             ))
         );
 
-        let u8_ptr_print = Function::new([u8_ptr_tid], [], [], [], Expr::ident(print, ()));
+        let u8_ptr_print = Function::new([u8_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
         assert!(u8_ptr_print
             .type_check(&mut typestore, &env, &LOOKUP)
             .is_ok());
 
-        let bool_ptr_print = Function::new([bool_ptr_tid], [], [], [], Expr::ident(print, ()));
+        let bool_ptr_print = Function::new([bool_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
         assert_eq!(
             bool_ptr_print.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3855,7 +3835,7 @@ mod tests {
 
         let u8_ptr_ptr_tid = typestore.pointer(u8_ptr_tid, Mutability::Const);
 
-        let u8_ptr_ptr_print = Function::new([u8_ptr_ptr_tid], [], [], [], Expr::ident(print, ()));
+        let u8_ptr_ptr_print = Function::new([u8_ptr_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
 
         assert!(u8_ptr_ptr_print
             .type_check(&mut typestore, &env, &LOOKUP)
@@ -3864,7 +3844,7 @@ mod tests {
         let bool_ptr_ptr_tid = typestore.pointer(bool_ptr_tid, Mutability::Const);
 
         let bool_ptr_ptr_print =
-            Function::new([bool_ptr_ptr_tid], [], [], [], Expr::ident(print, ()));
+            Function::new([bool_ptr_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
 
         assert_eq!(
             bool_ptr_ptr_print.type_check(&mut typestore, &env, &LOOKUP),
@@ -3952,9 +3932,9 @@ mod tests {
             .add_impl(&mut typestore, print_cid, print_impl_u8, &META)
             .is_ok());
 
-        let main = Function::new([u8_tid], [], [], [], Expr::ident(print, ()));
+        let main = Function::new([u8_tid], [], [], [], Expr::place(print, vec![], ()));
         assert!(main.type_check(&mut typestore, &env, &LOOKUP).is_ok());
-        let main = Function::new([bool_tid], [], [], [], Expr::ident(print, ()));
+        let main = Function::new([bool_tid], [], [], [], Expr::place(print, vec![], ()));
         assert_eq!(
             main.type_check(&mut typestore, &env, &LOOKUP),
             Err(InferenceError::predicate_not_met(
@@ -3976,7 +3956,7 @@ mod tests {
             [],
             [],
             [],
-            Expr::block([Expr::ident(print, ()), Expr::ident(print, ())], ()),
+            Expr::block([Expr::place(print, vec![], ()), Expr::place(print, vec![], ())], ()),
         );
         assert!(main.type_check(&mut typestore, &env, &LOOKUP).is_ok());
 
@@ -3994,9 +3974,9 @@ mod tests {
             }],
             Expr::block(
                 [
-                    Expr::ident(print, ()),
+                    Expr::place(print, vec![], ()),
                     Expr::u8(0, ()),
-                    Expr::ident(print, ()),
+                    Expr::place(print, vec![], ()),
                 ],
                 (),
             ),
@@ -4075,9 +4055,9 @@ mod tests {
             }],
             Expr::block(
                 [
-                    Expr::ident(print, ()),
+                    Expr::place(print, vec![], ()),
                     Expr::u8(0, ()),
-                    Expr::ident(print, ()),
+                    Expr::place(print, vec![], ()),
                 ],
                 (),
             ),
@@ -4337,8 +4317,8 @@ mod tests {
             [],
             Expr::block(
                 [
-                    Expr::ident(generate_option, ()),
-                    Expr::ident(take_option_some, ()),
+                    Expr::place(generate_option, vec![], ()),
+                    Expr::place(take_option_some, vec![], ()),
                 ],
                 (),
             ),
@@ -4456,7 +4436,7 @@ mod tests {
                         MatchCase::new(
                             MatchPattern::Variant(option_u8_some_tid),
                             Expr::block(
-                                [Expr::bind([Var(0), Var(1)], ()), Expr::ident(Var(1), ())],
+                                [Expr::bind([Var(0), Var(1)], ()), Expr::place(Var(1), vec![], ())],
                                 (),
                             ),
                         ),
@@ -4581,7 +4561,7 @@ mod tests {
                             Expr::block(
                                 [
                                     Expr::bind(Var(0), META),
-                                    Expr::take_ref(Place::ident(Var(0)), Mutability::Mutable, META),
+                                    Expr::take_ref(Place{ base: Var(0), projections: vec![] }, Mutability::Mutable, META),
                                 ],
                                 META,
                             ),
@@ -4591,7 +4571,7 @@ mod tests {
                             Expr::block(
                                 [
                                     Expr::bind(Var(0), META),
-                                    Expr::take_ref(Place::ident(Var(0)), Mutability::Const, META),
+                                    Expr::take_ref(Place{ base: Var(0), projections: vec![] }, Mutability::Const, META),
                                 ],
                                 META,
                             ),
@@ -4618,7 +4598,7 @@ mod tests {
                             Expr::block(
                                 [
                                     Expr::bind(Var(0), META),
-                                    Expr::take_ref(Place::ident(Var(0)), Mutability::Const, META),
+                                    Expr::take_ref(Place{ base: Var(0), projections: vec![] }, Mutability::Const, META),
                                 ],
                                 META,
                             ),
@@ -4628,7 +4608,7 @@ mod tests {
                             Expr::block(
                                 [
                                     Expr::bind(Var(0), META),
-                                    Expr::take_ref(Place::ident(Var(0)), Mutability::Mutable, META),
+                                    Expr::take_ref(Place{ base: Var(0), projections: vec![] }, Mutability::Mutable, META),
                                 ],
                                 META,
                             ),
@@ -4796,7 +4776,7 @@ mod tests {
             )
             .is_ok());
 
-        let test = Function::new([u8_tid], [bool_tid], [], [], Expr::ident(bar, ()));
+        let test = Function::new([u8_tid], [bool_tid], [], [], Expr::place(bar, vec![], ()));
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
 
@@ -4869,9 +4849,9 @@ mod tests {
         let bool_tid = typestore.intern(Type::bool());
         let bool_ptr_tid = typestore.pointer(bool_tid, Mutability::Const);
 
-        let test = Function::new([u8_ptr_tid], [u8_tid], [], [], Expr::ident(extract, ()));
+        let test = Function::new([u8_ptr_tid], [u8_tid], [], [], Expr::place(extract, vec![], ()));
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
-        let test = Function::new([bool_ptr_tid], [bool_tid], [], [], Expr::ident(extract, ()));
+        let test = Function::new([bool_ptr_tid], [bool_tid], [], [], Expr::place(extract, vec![], ()));
         assert!(test.type_check(&mut typestore, &env, &LOOKUP).is_ok());
     }
 
@@ -4970,13 +4950,13 @@ mod tests {
 #[cfg(test)]
 mod variance_tests {
 
-    use std::{assert_eq, env};
+    use std::assert_eq;
 
     use crate::typecheck::{
         constraint::ConstraintOrigin,
         environment::{Environment, Variance},
         typ::{
-            typ::{EnumDef, FunctionType, Mutability, Projection, StructDef, Type},
+            typ::{EnumDef, FunctionType, Mutability, StructDef, Type},
             type_id::TypeId,
         },
         typestore::{inference::InferenceError, TypeStore},

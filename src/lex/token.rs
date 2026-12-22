@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::fmt::{write, Display};
+use std::fmt::Display;
 use std::ops::Range;
 use std::write;
 
@@ -330,10 +330,6 @@ impl<'src> TokenKind<'src> {
 
     pub fn ident() -> Self {
         TokenKind::Ident("")
-    }
-
-    pub fn u64() -> Self {
-        TokenKind::Literal(Literal::U64(0))
     }
 }
 

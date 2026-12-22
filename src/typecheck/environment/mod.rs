@@ -60,12 +60,6 @@ pub struct Interface {
     pub coherence: Coherence,
 }
 
-#[derive(Debug, Clone)]
-pub struct InterfaceFunction {
-    pub var: Var,
-    pub scheme: Scheme,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterfaceImpl {
     pub cid: TypeClassId,
@@ -78,6 +72,7 @@ pub struct InterfaceImpl {
 
 #[derive(Debug, Clone)]
 pub struct QualifiedInterfaceImpl {
+    #[allow(unused)]
     pub cid: TypeClassId,
     pub args: Vec<TypeId>,
     pub associated_types: Vec<TypeId>,

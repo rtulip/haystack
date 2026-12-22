@@ -1,22 +1,18 @@
 use std::{
     assert_eq,
-    collections::{HashMap, HashSet},
-    eprintln,
+    collections::HashMap,
     fmt::Write,
-    format, iter, matches, todo, unreachable, vec, writeln,
+    format, matches, todo, unreachable, vec, writeln,
 };
 
 use crate::{
     lex::token::Token,
     parser::statement::ExternInclude,
     typecheck::{
-        environment::Environment,
         expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var},
-        func,
         typ::{
             typ::{
-                BuiltinType, EnumDef, EnumType, FunctionType, Mutability, StackState, Type,
-                VariantType,
+                BuiltinType, EnumType, FunctionType, Mutability, StackState, Type,
             },
             type_id::{EnumId, StructId, TypeId},
         },
@@ -32,7 +28,6 @@ where
     typestore: &'a mut TypeStore<Token<'src>>,
     types: &'a Vec<TypeId>,
     fns: &'a [(Var, TypedFunction<'src>)],
-    env: &'a Environment,
     externs: &'a ProgramExternInfo<'src>,
     w: &'a mut W,
     ident_count: usize,
@@ -139,7 +134,7 @@ where
             Type::Builtin(_) => (),
             Type::Extern(_) => (),
             Type::Function(f) => {
-                if (!f.input.is_empty()) {
+                if !f.input.is_empty() {
                     writeln!(self.w, "struct {};", Self::format_function_input(*tid))?;
                 }
 
@@ -180,7 +175,7 @@ where
                 BuiltinType::Char => format!("char"),
                 BuiltinType::CVarArgs => format!("..."),
             },
-            Type::Function(function_type) => todo!(),
+            Type::Function(_) => todo!(),
             Type::Pointer(p) => {
                 let modifier = Self::format_mutability(p.mutability);
                 format!("{modifier}{}*", self.format_c_compat_type(p.tid))
@@ -308,7 +303,7 @@ where
     }
 
     fn declare_tid(&mut self, tid: TypeId) -> std::fmt::Result {
-        writeln!(self.w, "// {}", (*self.typestore).fmt(tid));
+        writeln!(self.w, "// {}", (*self.typestore).fmt(tid))?;
         match self.typestore.get(tid).unwrap().clone() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
             Type::Extern(e_tid) => {
@@ -364,7 +359,7 @@ where
                 for (tag, tid) in members.iter().enumerate() {
                     writeln!(self.w, "    {} _{tag};", Self::format_tid(*tid))?;
                 }
-                writeln!(self.w, "}} {};", Self::format_tid(tid));
+                writeln!(self.w, "}} {};", Self::format_tid(tid))?;
             }
             Type::Enum(e) => {
                 let eid = e.eid;
@@ -387,14 +382,14 @@ where
                     }
                 }
                 writeln!(self.w, "    }} value;")?;
-                writeln!(self.w, "}} {};", Self::format_tid(tid));
+                writeln!(self.w, "}} {};", Self::format_tid(tid))?;
             }
             Type::Tuple(inner) => {
                 writeln!(self.w, "typedef struct {} {{", Self::format_tuple_id(tid))?;
                 for (tag, tid) in inner.iter().enumerate() {
                     writeln!(self.w, "    {} _{tag};", Self::format_tid(*tid))?;
                 }
-                writeln!(self.w, "}} {};", Self::format_tid(tid));
+                writeln!(self.w, "}} {};", Self::format_tid(tid))?;
             }
             Type::Variant(v) => {
                 let parent_tid = self.typestore.intern(Type::Enum(EnumType {
@@ -415,9 +410,9 @@ where
                     "typedef {} {};",
                     Self::format_metatype_tid(),
                     Self::format_tid(tid)
-                );
+                )?;
             }
-            Type::Projection(projection) => todo!(),
+            Type::Projection(_) => todo!(),
         }
 
         Ok(())
@@ -495,7 +490,7 @@ where
             Self::format_function_input(tid),
             Self::format_stack_ident(ident)
         )?;
-        for (idx, tid) in input.iter().enumerate().rev() {
+        for (idx, _) in input.iter().enumerate().rev() {
             let (_, ident) = stack.pop().unwrap();
             writeln!(
                 self.w,
@@ -654,7 +649,7 @@ where
         var: &Var,
         stack: &mut Vec<(TypeId, usize)>,
     ) -> std::fmt::Result {
-        if let Some((_, name, tid)) = self.externs.fns.iter().find(|(v, _, _)| (v == var)) {
+        if let Some((_, name, tid)) = self.externs.fns.iter().find(|(v, _, _)| v == var) {
             self.generate_extern_function_call(name, *tid, stack)
         } else {
             let tid = *self
@@ -956,7 +951,7 @@ where
                 )?;
             }
             ExprKind::Place(place) => match self.typestore.get(tid).unwrap() {
-                Type::Function(f) => {
+                Type::Function(_) => {
                     self.generate_function_call(&place.base, stack)?;
                 }
                 _ => {
@@ -968,7 +963,7 @@ where
                         Self::format_tid(tid),
                         Self::format_stack_ident(ident),
                         Self::format_place(place)
-                    );
+                    )?;
                 }
             },
             ExprKind::Projection(proj) => {
@@ -993,7 +988,7 @@ where
                     Self::format_projections(proj)
                 )?;
             }
-            ExprKind::Ref { place, mutability } => {
+            ExprKind::Ref { place, .. } => {
                 let ident = self.next_stack_ident();
                 writeln!(
                     self.w,
@@ -1006,7 +1001,7 @@ where
                 stack.push((tid, ident));
             }
             ExprKind::Block(exprs) => {
-                let FunctionType { input, output } = self.get_stack_effect(tid);
+                let FunctionType { output, .. } = self.get_stack_effect(tid);
 
                 let mut idents = vec![];
                 if let StackState::Reachable(output) = &output {
@@ -1018,7 +1013,7 @@ where
                             "    {} {};",
                             Self::format_tid(*tid),
                             Self::format_stack_ident(ident)
-                        );
+                        )?;
                     }
                 }
 
@@ -1055,9 +1050,9 @@ where
                             "    {} {};",
                             Self::format_tid(output[0]),
                             Self::format_stack_ident(output_ident)
-                        );
+                        )?;
 
-                        (Some((output[0], output_ident)))
+                        Some((output[0], output_ident))
                     }
                     StackState::Unreachable => None,
                 };
@@ -1106,7 +1101,7 @@ where
                 }
             }
             ExprKind::Call => {
-                let FunctionType { input, output } = self.get_stack_effect(tid);
+                let FunctionType { input, .. } = self.get_stack_effect(tid);
                 assert!(input.len() >= 1);
 
                 let (tid, ident) = stack.pop().unwrap();
@@ -1353,7 +1348,7 @@ where
                         Self::format_tid(*tid),
                         Self::format_stack_ident(fresh_ident),
                         Self::format_stack_ident(*ident)
-                    );
+                    )?;
                     fresh_stack.push((*tid, fresh_ident));
                 }
 
@@ -1364,7 +1359,7 @@ where
                     self.generate_expr(expr, stack)?;
                 }
 
-                let (tid, ident) = stack.pop().unwrap();
+                let (_, ident) = stack.pop().unwrap();
 
                 writeln!(self.w, "    if (!{}) {{", Self::format_stack_ident(ident))?;
 
@@ -1389,7 +1384,7 @@ where
                 } = self.get_stack_effect(body.meta.1);
                 self.generate_back_assignment(&body_output, &fresh_stack, stack)?;
 
-                writeln!(self.w, "}}");
+                writeln!(self.w, "}}")?;
 
                 *stack = fresh_stack;
             }
@@ -1450,7 +1445,7 @@ where
                 assert!(output.is_reachable());
                 let output = output.reachable();
                 assert!(output.len() == 1);
-                let (ptr_tid, ptr) = stack.pop().unwrap();
+                let (_, ptr) = stack.pop().unwrap();
 
                 let ident = self.next_stack_ident();
                 stack.push((output[0], ident));
@@ -1470,8 +1465,8 @@ where
                 let output = output.reachable();
                 assert!(output.len() == 0);
 
-                let (ptr_tid, ptr) = stack.pop().unwrap();
-                let (val_tid, val) = stack.pop().unwrap();
+                let (_, ptr) = stack.pop().unwrap();
+                let (_, val) = stack.pop().unwrap();
 
                 writeln!(
                     self.w,
@@ -1569,7 +1564,7 @@ where
             unreachable!();
         };
         self.generate_return(tid, &output, &mut stack)?;
-        writeln!(self.w, "}}");
+        writeln!(self.w, "}}")?;
 
         Ok(())
     }
@@ -1621,7 +1616,7 @@ where
                     .collect()
             }
             Type::Type(tid) => vec![*tid],
-            Type::Projection(projection) => {
+            Type::Projection(_) => {
                 todo!()
             }
         }
@@ -1673,7 +1668,7 @@ where
         result
     }
 
-    pub fn generate_entry(&mut self, var: Var, tid: TypeId) -> std::fmt::Result {
+    pub fn generate_entry(&mut self, var: Var) -> std::fmt::Result {
         let argc = self.next_stack_ident();
         let argv = self.next_stack_ident();
 
@@ -1702,7 +1697,6 @@ where
         typestore: &'a mut TypeStore<Token<'src>>,
         types: &'a Vec<TypeId>,
         fns: &'a [(Var, TypedFunction<'src>)],
-        env: &'a Environment,
         externs: &'a ProgramExternInfo<'src>,
         entry: (Var, TypeId),
     ) -> std::fmt::Result {
@@ -1724,7 +1718,6 @@ where
             typestore,
             types: &types,
             fns,
-            env,
             externs,
             w,
             ident_count: 0,
@@ -1736,14 +1729,14 @@ where
         gen.generate_extern_includes(&externs.includes)?;
         gen.declare_externs(&externs.fns, &externs.consts)?;
         gen.forward_declare_types()?;
-        writeln!(&mut gen.w);
+        writeln!(&mut gen.w)?;
         gen.declare_types()?;
-        writeln!(&mut gen.w);
+        writeln!(&mut gen.w)?;
         gen.forward_declare_functions()?;
-        writeln!(&mut gen.w);
+        writeln!(&mut gen.w)?;
         gen.declare_functions()?;
-        writeln!(&mut gen.w);
-        gen.generate_entry(entry.0, entry.1)?;
+        writeln!(&mut gen.w)?;
+        gen.generate_entry(entry.0)?;
 
         Ok(())
     }

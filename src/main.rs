@@ -1,5 +1,4 @@
-#![allow(unused)]
-use std::{format, io::Write, path::Path};
+use std::{format, path::Path};
 
 use crate::{
     codegen::CCodeGen,
@@ -54,7 +53,6 @@ fn main() -> Result<(), HayError> {
         &mut typestore,
         &types,
         &fns,
-        &env,
         &extern_info,
         entry,
     )
@@ -82,7 +80,7 @@ fn main() -> Result<(), HayError> {
         assert!(false);
     }
 
-    if (args.len() >= 3 && (args[2] == "-r" || args[2] == "--run")) {
+    if args.len() >= 3 && (args[2] == "-r" || args[2] == "--run") {
         let status = std::process::Command::new(&format!("./{}", c_exe_path.display()))
             .status()
             .unwrap();

@@ -1,10 +1,10 @@
-use std::{collections::HashMap, fmt::Debug, todo, unreachable, vec};
+use std::{fmt::Debug, unreachable};
 
 use crate::typecheck::{
-    environment::{Coherence, Environment, InterfaceImpl, TypePredicate},
+    environment::{Environment, TypePredicate},
     expr::Expr,
     typ::{
-        typ::{FunctionType, Projection, StackState, Type},
+        typ::{FunctionType, StackState, Type},
         type_id::TypeId,
         type_var::TypeVar,
     },
@@ -77,7 +77,7 @@ where
             ));
         }
 
-        let mut expr = expr.map_meta(&mut |(m, tid)| {
+        let expr = expr.map_meta(&mut |(m, tid)| {
             let tid = typestore.normalize_ty(&env, tid, &m).unwrap().1;
             let tid = typestore.replace(tid, &associated_type_origins);
             let tid = typestore.lower(tid);

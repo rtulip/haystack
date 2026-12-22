@@ -661,6 +661,7 @@ where
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn generate_match_case(
         &mut self,
         input: usize,

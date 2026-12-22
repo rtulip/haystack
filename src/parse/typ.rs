@@ -1,4 +1,4 @@
-use crate::{lex::token::Token, parser::signature::Signature};
+use crate::{lex::token::Token, parse::signature::Signature};
 #[derive(Debug, Clone)]
 pub struct ParamatarizedIdent<'src> {
     pub base: Token<'src>,

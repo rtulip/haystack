@@ -4,7 +4,7 @@ use crate::typecheck::{
     constraint::ConstraintOrigin,
     environment::{InterfaceImpl, TypeClassId},
     expr::Var,
-    typ::{typ::StackState, type_id::TypeId, type_var::TypeVar},
+    types::{typ::StackState, type_id::TypeId, type_var::TypeVar},
     typestore::Stack,
 };
 
@@ -34,8 +34,8 @@ pub enum InferenceErrorKind {
     },
     ConflictingImpls {
         cid: TypeClassId,
-        a: InterfaceImpl,
-        b: InterfaceImpl,
+        a: Box<InterfaceImpl>,
+        b: Box<InterfaceImpl>,
     },
     WrongNumberOfArgs {
         expected: Vec<TypeId>,
@@ -149,7 +149,11 @@ where
         meta: &M,
     ) -> Self {
         Self {
-            kind: InferenceErrorKind::ConflictingImpls { cid, a, b },
+            kind: InferenceErrorKind::ConflictingImpls {
+                cid,
+                a: Box::new(a),
+                b: Box::new(b),
+            },
             origin: origin.clone(),
             meta: meta.clone(),
         }

@@ -1,4 +1,4 @@
-use crate::{lex::token::Token, parser::typ::ParseType};
+use crate::{lex::token::Token, parse::typ::ParseType};
 
 #[derive(Debug, Clone)]
 pub struct Argument<'src> {

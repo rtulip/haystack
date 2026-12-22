@@ -2,13 +2,13 @@ use std::fmt::Debug;
 
 use crate::typecheck::{
     environment::TypePredicate,
-    typ::{
+    types::{
         typ::{Stack, StackState},
         type_id::TypeId,
     },
 };
 
-use super::{expr::Var, typ::typ::Mutability};
+use super::{expr::Var, types::typ::Mutability};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Member {

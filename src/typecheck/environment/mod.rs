@@ -3,7 +3,7 @@ use std::{collections::HashMap, fmt::Debug, todo};
 use crate::typecheck::{
     constraint::ConstraintOrigin,
     expr::Var,
-    typ::{
+    types::{
         typ::{Projection, Type},
         type_id::TypeId,
         type_var::TypeVar,
@@ -173,7 +173,7 @@ impl Environment {
         if q_a
             .args
             .into_iter()
-            .zip(q_b.args.into_iter())
+            .zip(q_b.args)
             .all(|(a, b)| typestore.unify_ty_ty(env, a, b, meta).is_ok())
         {
             Err(InferenceError::conflicting_impls(
@@ -207,7 +207,7 @@ impl Environment {
         if let Some(impls) = self.impls.get(&cid) {
             impls
                 .iter()
-                .map(|i| self.impls_overlap(&self, typestore, i, &iface_impl, meta))
+                .map(|i| self.impls_overlap(self, typestore, i, &iface_impl, meta))
                 .collect::<Result<Vec<_>, _>>()?;
         }
 

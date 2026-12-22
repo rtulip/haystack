@@ -70,7 +70,7 @@ impl std::fmt::Display for Marker {
     }
 }
 
-#[derive(Debug, Clone, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Operator {
     Plus,
     Minus,
@@ -89,47 +89,6 @@ pub enum Operator {
     Ampersand,
     Pipe,
     Caret,
-}
-
-impl PartialEq for Operator {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Operator::Plus, Operator::Plus)
-            | (Operator::Minus, Operator::Minus)
-            | (Operator::Star, Operator::Star)
-            | (Operator::Slash, Operator::Slash)
-            | (Operator::LessThan, Operator::LessThan)
-            | (Operator::LessEqual, Operator::LessEqual)
-            | (Operator::GreaterThan, Operator::GreaterThan)
-            | (Operator::GreaterEqual, Operator::GreaterEqual)
-            | (Operator::Equal, Operator::Equal)
-            | (Operator::BangEqual, Operator::BangEqual)
-            | (Operator::Modulo, Operator::Modulo)
-            | (Operator::Read, Operator::Read)
-            | (Operator::Write, Operator::Write)
-            | (Operator::Ampersand, Operator::Ampersand)
-            | (Operator::Pipe, Operator::Pipe)
-            | (Operator::Caret, Operator::Caret)
-            | (Operator::Bang, Operator::Bang) => true,
-            (Operator::Plus, _)
-            | (Operator::Minus, _)
-            | (Operator::Star, _)
-            | (Operator::Slash, _)
-            | (Operator::LessThan, _)
-            | (Operator::LessEqual, _)
-            | (Operator::GreaterThan, _)
-            | (Operator::GreaterEqual, _)
-            | (Operator::Equal, _)
-            | (Operator::BangEqual, _)
-            | (Operator::Modulo, _)
-            | (Operator::Read, _)
-            | (Operator::Write, _)
-            | (Operator::Ampersand, _)
-            | (Operator::Pipe, _)
-            | (Operator::Caret, _)
-            | (Operator::Bang, _) => false,
-        }
-    }
 }
 
 impl std::fmt::Display for Operator {
@@ -310,7 +269,7 @@ pub enum Literal<'src> {
     U64(u64),
 }
 
-#[derive(Debug, Clone, Default, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub enum TokenKind<'src> {
     Ident(&'src str),
     Marker(Marker),
@@ -330,6 +289,26 @@ impl<'src> TokenKind<'src> {
 
     pub fn ident() -> Self {
         TokenKind::Ident("")
+    }
+
+    pub fn matches(&self, other: &TokenKind<'src>) -> bool {
+        match (self, other) {
+            (TokenKind::Ident(_), TokenKind::Ident(_)) => true,
+            (TokenKind::Marker(m), TokenKind::Marker(o)) => m == o,
+            (TokenKind::Operator(op), TokenKind::Operator(o)) => op == o,
+            (TokenKind::Keyword(kw), TokenKind::Keyword(o)) => kw == o,
+            (TokenKind::Literal(l), TokenKind::Literal(o)) => matches!(
+                (l, o),
+                (Literal::Bool(_), Literal::Bool(_))
+                    | (Literal::Char(_), Literal::Char(_))
+                    | (Literal::String(_), Literal::String(_))
+                    | (Literal::U64(_), Literal::U64(_))
+                    | (Literal::U8(_), Literal::U8(_))
+            ),
+            (TokenKind::EoF, TokenKind::EoF) => true,
+            (TokenKind::Whitespace, TokenKind::Whitespace) => true,
+            _ => false,
+        }
     }
 }
 
@@ -351,28 +330,6 @@ impl<'src> std::fmt::Display for TokenKind<'src> {
             TokenKind::Intrinsic(i) => write!(f, "{i}"),
             TokenKind::EoF => write!(f, "end of file"),
             TokenKind::Whitespace => write!(f, "` `"),
-        }
-    }
-}
-
-impl<'src> std::cmp::PartialEq for TokenKind<'src> {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (TokenKind::Ident(_), TokenKind::Ident(_)) => true,
-            (TokenKind::Marker(m), TokenKind::Marker(o)) => m == o,
-            (TokenKind::Operator(op), TokenKind::Operator(o)) => op == o,
-            (TokenKind::Keyword(kw), TokenKind::Keyword(o)) => kw == o,
-            (TokenKind::Literal(l), TokenKind::Literal(o)) => matches!(
-                (l, o),
-                (Literal::Bool(_), Literal::Bool(_))
-                    | (Literal::Char(_), Literal::Char(_))
-                    | (Literal::String(_), Literal::String(_))
-                    | (Literal::U64(_), Literal::U64(_))
-                    | (Literal::U8(_), Literal::U8(_))
-            ),
-            (TokenKind::EoF, TokenKind::EoF) => true,
-            (TokenKind::Whitespace, TokenKind::Whitespace) => true,
-            _ => false,
         }
     }
 }

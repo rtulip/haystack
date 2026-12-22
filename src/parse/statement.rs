@@ -1,6 +1,6 @@
 use crate::{
     lex::token::Token,
-    parser::{expr::ParseExpr, signature::Signature, typ::ParseType},
+    parse::{expr::ParseExpr, signature::Signature, typ::ParseType},
 };
 
 pub struct FunctionDefinition<'src> {

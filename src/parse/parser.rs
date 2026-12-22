@@ -6,11 +6,12 @@ use std::{
 };
 
 use crate::{
-    error::HayError, lex::{
-        scanner::Scanner, token::{
-            Keyword, Marker, Operator, Token, TokenKind,
-        },
-    }, parser::{
+    error::HayError,
+    lex::{
+        scanner::Scanner,
+        token::{Keyword, Marker, Operator, Token, TokenKind},
+    },
+    parse::{
         argument::Argument,
         expr::{ParseEnumExpr, ParseExpr, ParseExprKind, ParseMatchExpr, ParsePlace},
         signature::Signature,
@@ -38,7 +39,7 @@ impl<'src> Parser<'src> {
     pub fn new() -> Result<Self, HayError> {
         let source = include_str!("../../std/prelude.hay");
         let file = "std/prelude.hay";
-        let tokens = Scanner::new(file, &source).scan_tokens()?;
+        let tokens = Scanner::new(file, source).scan_tokens()?;
 
         let mut visited = HashSet::new();
         visited.insert(Path::new(file).canonicalize().unwrap());
@@ -75,10 +76,10 @@ impl<'src> Parser<'src> {
     }
 
     fn strip_whitespace(&mut self) {
-        while let Ok(_) = self.matches(TokenKind::Whitespace) {}
+        while self.matches(TokenKind::Whitespace).is_ok() {}
     }
 
-    fn is_at_end<'p>(&'p self) -> bool {
+    fn is_at_end(&self) -> bool {
         self.tokens.last().unwrap().kind == TokenKind::EoF
     }
 
@@ -97,7 +98,7 @@ impl<'src> Parser<'src> {
         if self.is_at_end() {
             false
         } else {
-            self.peek().kind == kind
+            self.peek().kind.matches(&kind)
         }
     }
 
@@ -772,7 +773,7 @@ impl<'src> Parser<'src> {
                 todo!("Error: Expected `do`");
             }
 
-            if let Ok(_) = self.matches(TokenKind::Keyword(Keyword::Do)) {
+            if self.matches(TokenKind::Keyword(Keyword::Do)).is_ok() {
                 break;
             }
 
@@ -1100,7 +1101,7 @@ impl<'src> Parser<'src> {
             .expect("filepath should have already been checked")
             .leak();
 
-        let tokens = Scanner::new(path_lexeme, &source).scan_tokens()?;
+        let tokens = Scanner::new(path_lexeme, source).scan_tokens()?;
 
         self.visited.insert(file);
 
@@ -1127,7 +1128,7 @@ impl<'src> Parser<'src> {
         let alias = self.parse_alias()?;
         let (name, params, signature) = self.parse_function_def(fn_keyword)?;
 
-        if params.len() != 0 {
+        if !params.is_empty() {
             return Err(HayError::new(
                 "Extern functions cannot be generic",
                 params[0].token().loc,
@@ -1195,12 +1196,10 @@ impl<'src> Parser<'src> {
             TokenKind::Keyword(Keyword::Include) => self.parse_extern_include(),
             TokenKind::Keyword(Keyword::Type) => self.parse_extern_type(),
             TokenKind::Keyword(Keyword::Const) => self.parse_extern_const(),
-            kind => {
-                return Err(HayError::new(
-                    format!("Unexpected token: {kind}"),
-                    token.loc.clone(),
-                ))
-            }
+            kind => Err(HayError::new(
+                format!("Unexpected token: {kind}"),
+                token.loc.clone(),
+            )),
         }
     }
 

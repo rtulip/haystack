@@ -5,8 +5,9 @@ impl From<usize> for TypeVar {
         TypeVar(value)
     }
 }
-impl Into<usize> for TypeVar {
-    fn into(self) -> usize {
-        self.0
+
+impl From<TypeVar> for usize {
+    fn from(val: TypeVar) -> Self {
+        val.0
     }
 }

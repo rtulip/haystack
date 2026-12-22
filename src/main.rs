@@ -1,17 +1,18 @@
+use core::panic;
 use std::{format, path::Path};
 
 use crate::{
     codegen::CCodeGen,
     error::HayError,
     lex::{scanner::Scanner, token::Loc},
-    parser::parser::Parser,
-    typecheck::TypeCheck,
+    parse::parser::Parser,
+    typecheck::{GenericWorld, TypeCheck},
 };
 
 mod codegen;
 mod error;
 mod lex;
-mod parser;
+mod parse;
 mod typecheck;
 
 fn main() -> Result<(), HayError> {
@@ -39,22 +40,28 @@ fn main() -> Result<(), HayError> {
 
     let statements = parser.finish();
 
-    let (world, mut typestore, mut env, extern_info, entry) = TypeCheck::build_world(statements)?;
+    let GenericWorld {
+        world,
+        mut typestore,
+        mut env,
+        extern_info,
+        entry,
+    } = TypeCheck::build_world(statements)?;
     let Some(entry) = entry else {
         eprintln!("No main function found. Exiting after type checking");
         return Ok(());
     };
 
-    let (types, fns, entry) = world.monomorphize(&mut typestore, &mut env, entry);
+    let mono_world = world.monomorphize(&mut typestore, &mut env, entry);
 
     let mut s = String::new();
     CCodeGen::generate(
         &mut s,
         &mut typestore,
-        &types,
-        &fns,
+        &mono_world.types,
+        &mono_world.functions,
         &extern_info,
-        entry,
+        mono_world.entry,
     )
     .unwrap();
 
@@ -77,11 +84,11 @@ fn main() -> Result<(), HayError> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         eprintln!("GCC Error:\n{}", stderr);
-        assert!(false);
+        panic!()
     }
 
     if args.len() >= 3 && (args[2] == "-r" || args[2] == "--run") {
-        let status = std::process::Command::new(&format!("./{}", c_exe_path.display()))
+        let status = std::process::Command::new(format!("./{}", c_exe_path.display()))
             .status()
             .unwrap();
 

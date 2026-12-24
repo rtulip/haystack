@@ -1,5 +1,6 @@
 include "selfhost/lex/token.hay"
 include "selfhost/lex/base.hay"
+include "selfhost/error.hay"
 
 fn TODO(Str) {
 
@@ -32,6 +33,10 @@ fn Scanner.new(
     #Scanner pack
 }
 
+fn Scanner.current_loc(&Scanner: self) -> [Loc] {
+    self->file self->line self->token_start self->token_end Loc.new
+}
+
 fn Scanner.add_token(TokenKind: kind &mut.Scanner: self) {
     kind
     self->start self->current self->source Str.substr
@@ -44,7 +49,7 @@ fn Scanner.add_token(TokenKind: kind &mut.Scanner: self) {
 }
 
 fn Scanner.is_at_end(&Scanner: self) -> [bool] {
-    self->source->len self->current <
+    self->current self->source->len >=
 }
 
 fn Scanner.advance(&mut.Scanner: self) -> [char] {
@@ -101,6 +106,13 @@ fn Scanner.valid_identifier_char(char: c) -> [bool] {
     else c '*' == if { false }
     else c '=' == if { false }
     else c '"' == if { false }
+    else c '%' == if { false } 
+    else c '!' == if { false } 
+    else c '&' == if { false }
+    else c '|' == if { false }
+    else c '^' == if { false }
+    else c '#' == if { false }
+    else c '\'' == if { false }
     else { true }
 
 }
@@ -120,7 +132,7 @@ fn Scanner.identifier(&mut.Scanner: self) {
 
 }
 
-fn Scanner.string(&mut.Scanner: self) {
+fn Scanner.string(&mut.Scanner: self) -> [Result<() HayError>] {
     while 
         self 0 Scanner.peek '"' == not
         self Scanner.is_at_end not 
@@ -133,7 +145,9 @@ fn Scanner.string(&mut.Scanner: self) {
     }
 
     self Scanner.is_at_end if {
-        "todo" TODO
+        "Unterminated String" String.from_str
+        self Scanner.current_loc
+        HayError.new Result::Err return
     }
 
     self Scanner.advance drop
@@ -151,9 +165,11 @@ fn Scanner.string(&mut.Scanner: self) {
 
     TokenKind::Literal self Scanner.add_token
 
+    () Result::Ok
+
 }
 
-fn Scanner.char(&mut.Scanner: self) {
+fn Scanner.char(&mut.Scanner: self) -> [Result<() HayError>] {
 
     self Scanner.advance as [c]
     
@@ -166,12 +182,22 @@ fn Scanner.char(&mut.Scanner: self) {
         c '\'' == or 
         c '\\' == or 
         not if {
-            "Unknown excape character" TODO
+            {
+                "Unknown escape character: `\\" String.from_str as [s]
+                c &mut.s String.push
+                '`' &mut.s String.push
+                s
+            }
+            self Scanner.current_loc
+            HayError.new Result::Err return
+
         }
     }
 
     self '\'' Scanner.matches not if {
-        "Unterminated character" TODO
+        "Unterminated character" String.from_str
+        self Scanner.current_loc
+        HayError.new Result::Err return
     }
 
     self->start 1 +
@@ -180,9 +206,11 @@ fn Scanner.char(&mut.Scanner: self) {
     Str.substr
     Literal::Char TokenKind::Literal self Scanner.add_token
 
+    () Result::Ok
+
 }
 
-fn Scanner.number(&mut.Scanner: self) {
+fn Scanner.number(&mut.Scanner: self) -> [Result<() HayError>] {
 
     self->start
     self->source->len
@@ -208,11 +236,44 @@ fn Scanner.number(&mut.Scanner: self) {
         self Scanner.advance drop
     }
 
-    
+    num_start self->current self->source Str.substr
+    base NumberBase.radix
+    u64.from_str_radix match {
+        Result::Ok {
+            as [n]
+
+            self 0 Scanner.peek 'u' ==
+            self 1 Scanner.peek '8' == and if {
+                n u8.try_from_u64 match {
+                    Option::Some { 
+                        self Scanner.advance drop
+                        self Scanner.advance drop
+                        Literal::U8 TokenKind::Literal self Scanner.add_token 
+                    }
+                    Option::None {
+                        "Failed parse a `u8` literal. Value out of bounds" String.from_str
+                        self Scanner.current_loc
+                        HayError.new Result::Err return 
+                    }
+                }
+
+            } else {
+                n Literal::U64 TokenKind::Literal self Scanner.add_token
+            }
+
+        }
+        else {
+            "Failed to parse number" String.from_str
+            self Scanner.current_loc
+            HayError.new Result::Err return
+        }
+    }
+
+    () Result::Ok
 
 }
 
-fn Scanner.scan_token(&mut.Scanner: self) -> [Result<() Str>] {
+fn Scanner.scan_token(&mut.Scanner: self) -> [Result<() HayError>] {
 
     self Scanner.advance as [c]
     c '(' == if {
@@ -284,6 +345,8 @@ fn Scanner.scan_token(&mut.Scanner: self) -> [Result<() Str>] {
         } else {
             Operator::Bang TokenKind::Operator self Scanner.add_token
         }
+    } else c '&' == if {
+        Operator::Ampersand TokenKind::Operator self Scanner.add_token
     } else c '|' == if {
         self '>' Scanner.matches if {
             Operator::Read TokenKind::Operator self Scanner.add_token
@@ -295,7 +358,7 @@ fn Scanner.scan_token(&mut.Scanner: self) -> [Result<() Str>] {
     } else c '^' == if {
         Operator::Caret TokenKind::Operator self Scanner.add_token
     } else c ' ' == c '\t' == c '\r' == or or if {
-        Operator::Modulo TokenKind::Operator self Scanner.add_token
+        TokenKind::Whitespace self Scanner.add_token
     } else c '\n' == if {
         self Scanner.newline
         TokenKind::Whitespace self Scanner.add_token
@@ -307,38 +370,41 @@ fn Scanner.scan_token(&mut.Scanner: self) -> [Result<() Str>] {
             Marker::Dot TokenKind::Marker self Scanner.add_token
         }
     } else c '"' == if {
-        self Scanner.string
+        self Scanner.string try drop
     } else c '\'' == if {
-        self Scanner.char
+        self Scanner.char try drop
     } else c '#' == if {
         Marker::Hash TokenKind::Marker self Scanner.add_token
     } else c char.is_ascii_digit if {
-        self Scanner.number
+        self Scanner.number try drop
+    } else 
+        c char.is_alphabetic 
+        c '_' == or
+        c '.' == or
+    if {
+        self Scanner.identifier
     } else {
-        self->file self->line self->token_start self->token_end Loc.new println
-        " Unexpected Character: `" print c print "`" println
         
-        "Scan Tokens" TODO
+        {
+            "Unexpected character: `" String.from_str as [s]
+            c &mut.s String.push
+            '`' &mut.s String.push
+            s
+        }
+        self Scanner.current_loc
+        HayError.new Result::Err #Result hint return
     }
 
-
-    "TODO!" println 1 exit
+    () Result::Ok
 
 }
 
-fn Scanner.scan_tokens(Scanner: self) -> [Result<Vec<Token> Str>] {
+fn Scanner.scan_tokens(Scanner: self) -> [Result<Vec<Token> HayError>] {
 
-    while true do {
-
+    while &self Scanner.is_at_end not do {
         self->current &mut.self->start |<
         self->token_end &mut.self->token_start |<
-        &mut.self Scanner.scan_token match {
-            Result::Ok drop
-            Result::Err {
-                "TODO!" println
-                1 exit
-            }
-        }
+        &mut.self Scanner.scan_token try drop
     }
 
     

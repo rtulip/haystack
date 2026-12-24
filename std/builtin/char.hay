@@ -21,6 +21,13 @@ impl Order<char char> {
     fn ge(char char) -> [bool] __untyped_ge
 }
 
+impl Sub<char char> {
+    u8: Output
+    fn sub(char: l char: r) -> [u8] {
+        l #u8 cast r #u8 cast -
+    }
+}
+
 fn char.is_ascii_digit(char: c) -> [bool] {
     c '0' ==
     c '1' == or
@@ -32,4 +39,21 @@ fn char.is_ascii_digit(char: c) -> [bool] {
     c '7' == or
     c '8' == or
     c '9' == or
+}
+
+fn char.to_hex_digit(char: c) -> [Option<u8>] {
+    c '0' >= c '9' <= and if {
+        c '0' - #u8 cast Option::Some
+    } else c 'a' >= c 'z' <= and if {
+        c 'a' - #u8 cast 10u8 + Option::Some
+    } else c 'A' >= c 'Z' <= and if {
+        c 'A' - #u8 cast 10u8 + Option::Some
+    } else {
+        Option::None
+    }
+}
+
+fn char.is_alphabetic(char: c) -> [bool] {
+    c 'a' >= c 'z' <= and
+    c 'A' >= c 'Z' <= and or
 }

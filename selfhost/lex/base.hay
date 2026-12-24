@@ -23,3 +23,10 @@ fn NumberBase.chars(NumberBase) -> [Str] match {
     NumberBase::Octal       "01234567"
     NumberBase::Binary      "01"
 }
+
+fn NumberBase.radix(NumberBase) -> [u8] match {
+    NumberBase::Hexadecimal 16u8
+    NumberBase::Decimal 10u8
+    NumberBase::Octal 8u8
+    NumberBase::Binary 2u8
+}

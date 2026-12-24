@@ -1,5 +1,3 @@
-
-
 fn Str.cstr(Str) -> [&char] ->data
 
 fn Str.from_cstr(&char) -> [Str] {

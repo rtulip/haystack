@@ -12,6 +12,18 @@ fn String.push(char &mut.String) {
     &mut.self->chars Vec.push
 }
 
+fn String.from_str(Str: s) -> [String] {
+    String.new as [string]
+
+    0 while dup s->len < do {
+        as [i]
+        s->data i + |> &mut.string String.push
+        i 1 +
+    } drop
+
+    string
+}
+
 impl Print<String> {
     fn print(String: s) {
         s->chars->len as [len]

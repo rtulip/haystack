@@ -1,0 +1,38 @@
+include "std/string.hay"
+include "selfhost/lex/token.hay"
+
+struct HayError {
+    String: message
+    Loc: loc
+    Vec<(String String)>: hints       
+}
+
+fn HayError.new(String Loc) -> [HayError] {
+    Vec.new #HayError pack
+}
+
+fn HayError.with_hint(HayError: e String: s) -> [HayError] {
+
+    ("Note" String.from_str s) &mut.e->hints Vec.push
+    e
+
+}
+
+fn print_hint((String String)) {
+    unpack as [note hint]
+    "\n    [" print note print "]: " print hint print
+}
+
+impl Print<HayError> {
+
+    fn print(HayError: self) {
+
+        "[" print 
+        self->loc print 
+        "] Error: " print
+        self->message print
+
+        self->hints Vec.into_iter &print_hint Iter.for_each
+    }
+
+}

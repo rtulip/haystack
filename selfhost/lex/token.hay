@@ -32,6 +32,29 @@ enum Marker {
     Dot
 }
 
+impl Print<Marker> {
+
+    fn print(Marker) {
+        '`' print
+        match {
+            Marker::LeftBrace    "{"
+            Marker::RightBrace   "}"
+            Marker::LeftParen    "("
+            Marker::RightParen   ")"
+            Marker::LeftBracket  "["
+            Marker::RightBracket "]"
+            Marker::Colon        ":"
+            Marker::DoubleColon  "::"
+            Marker::Arrow        "->"
+            Marker::Hash         "#"
+            Marker::Dot          "."
+        }
+        print
+        '`' print
+    }
+
+}
+
 enum Operator {
     Plus
     Minus
@@ -52,19 +75,72 @@ enum Operator {
     Caret
 }
 
+impl Print<Operator> {
+    fn print(Operator) {
+         '`' print
+        match {
+            Operator::Plus         "+"
+            Operator::Minus        "-"
+            Operator::Star         "*"
+            Operator::Slash        "/"
+            Operator::LessThan     "<"
+            Operator::LessEqual    "<="
+            Operator::GreaterThan  ">"
+            Operator::GreaterEqual ">="
+            Operator::Equal        "=="
+            Operator::BangEqual    "!="
+            Operator::Bang         "!"
+            Operator::Modulo       "%"
+            Operator::Read         "|>"
+            Operator::Write        "|<"
+            Operator::Ampersand    "&"
+            Operator::Pipe         "|"
+            Operator::Caret        "^"
+        }
+        print
+        '`' print
+    }
+}
+
 enum Intrinsic {
     UncheckedCast
+    UntypedLt
+    UntypedLe
+    UntypedGt
+    UntypedGe
+    UntypedEq
+    UntypedNe
     U64Add
     U64Sub
     U64Mul
-    U64Eq
-    U64Lt
     PtrAdd
     PtrMutAdd
 }
 
+impl Print<Intrinsic> {
+    fn print(Intrinsic) {
+        '`' print
+        match {
+            Intrinsic::UncheckedCast "__unchecked_cast"
+            Intrinsic::U64Add        "__u64_add"
+            Intrinsic::U64Sub        "__u64_sub"
+            Intrinsic::U64Mul        "__u64_mul"
+            Intrinsic::UntypedEq     "__untyped_eq"
+            Intrinsic::UntypedNe     "__untyped_ne"
+            Intrinsic::UntypedLt     "__untyped_lt"
+            Intrinsic::UntypedLe     "__untyped_le"
+            Intrinsic::UntypedGt     "__untyped_gt"
+            Intrinsic::UntypedGe     "__untyped_ge"
+            Intrinsic::PtrAdd        "__ptr_add"
+            Intrinsic::PtrMutAdd     "__ptr_mut_add"
+        }
+        print
+        '`' print
+    }
+}
+
 enum Keyword {
-    Function
+   Function
     As
     If
     Else
@@ -85,6 +161,43 @@ enum Keyword {
     Call
     Type
     Const
+    Return
+    Try
+}
+
+impl Print<Keyword> {
+
+    fn print(Keyword) {
+        '`' print
+        match {
+            Keyword::Function  "fn"
+            Keyword::As        "as"
+            Keyword::If        "if"
+            Keyword::Else      "else"
+            Keyword::While     "while"
+            Keyword::Do        "do"
+            Keyword::Struct    "struct"
+            Keyword::Enum      "enum"
+            Keyword::Include   "include"
+            Keyword::SizeOf    "sizeof"
+            Keyword::Impl      "impl"
+            Keyword::Mut       "mut"
+            Keyword::Interface "interface"
+            Keyword::Requires  "requires"
+            Keyword::Match     "match"
+            Keyword::Pack      "pack"
+            Keyword::Unpack    "unpack"
+            Keyword::Extern    "extern"
+            Keyword::Call      "call"
+            Keyword::Type      "type"
+            Keyword::Const     "const"
+            Keyword::Return    "return"
+            Keyword::Try       "try"
+        }
+        print
+        '`' print
+    }
+
 }
 
 enum Literal {
@@ -119,6 +232,28 @@ fn TokenKind.u64() -> [TokenKind::Literal] {
     0 Literal::U64 TokenKind::Literal
 }
 
+impl Print<TokenKind> {
+
+    fn print(TokenKind) match {
+        TokenKind::Marker   print
+        TokenKind::Operator print
+        TokenKind::Keyword  print
+        TokenKind::Literal match {
+            Literal::Bool    { drop "`bool`" print }
+            Literal::Char    { drop "`char`" print }
+            Literal::String  { drop "`Str`"  print }
+            Literal::CString { drop "`CStr`" print }
+            Literal::U64     { drop "`u64`"  print }
+            Literal::U8      { drop "`u8`"   print }
+        }
+        TokenKind::Ident { "an identifier (" print print ")" print }
+        TokenKind::Intrinsic print
+        TokenKind::EoF { "end of file" print }
+        TokenKind::Whitespace { "` `" print }
+    }
+
+}
+
 struct Token {
     TokenKind: kind
     Str: lexeme
@@ -138,5 +273,32 @@ fn Token.new(
     lexeme
     file line start end Loc.new
     #Token pack
+
+}
+
+impl Print<Token> {
+
+    fn print(Token) {
+
+        unpack as [kind lexeme loc]
+        '[' print loc print "]: " print
+        kind match {
+            TokenKind::EoF { "EOF" print }
+            TokenKind::Ident print
+            TokenKind::Keyword { drop lexeme print }
+            TokenKind::Literal match {
+                Literal::Bool print 
+                Literal::String { drop lexeme print }
+                Literal::CString { drop lexeme print " (c)" print }
+                Literal::Char { drop lexeme print }
+                Literal::U64 print
+                Literal::U8 { print "u8" print }
+            }
+            TokenKind::Marker print 
+            TokenKind::Operator print
+            TokenKind::Intrinsic print 
+            TokenKind::Whitespace { "Whitespace" print }
+        }
+    }
 
 }

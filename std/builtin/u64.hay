@@ -37,3 +37,48 @@ impl Order<u64 u64> {
 fn u64.inc(&mut.u64: x) {
     x |> 1 + x |<
 }
+
+enum ParseIntError {
+    u8: InvalidRadix
+    EmptyStr
+    u8: InvalidDigit
+    char: InvalidCharacter
+}
+
+fn u64.from_str_radix(Str: s u8: radix) -> [Result<u64 ParseIntError>] {
+
+    radix 2u8 < radix 16u8 > or if {
+        radix ParseIntError::InvalidRadix #ParseIntError hint Result::Err return
+    }
+
+    s->len 0 == if {
+        ParseIntError::EmptyStr #ParseIntError hint Result::Err  return
+    }
+
+    0 as [value]
+    0 while dup s->len < do {
+        as [i]
+        i s Str.get Option.unwrap as [c]
+        c char.to_hex_digit match {
+            Option::None {
+                c ParseIntError::InvalidCharacter #ParseIntError hint Result::Err return
+            }
+            Option::Some {}
+        }
+
+        as [digit]
+
+        digit radix >= if {
+            digit ParseIntError::InvalidDigit #ParseIntError hint Result::Err return
+        }
+
+        // TODO: Check for overflow
+
+        value radix #u64 cast  * digit #u64 cast  + &mut.value |<
+
+        i 1 +
+    } drop
+
+    value Result::Ok
+
+}

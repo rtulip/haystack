@@ -2,6 +2,8 @@
 include "std/file.hay"
 include "selfhost/lex/scanner.hay"
 
+fn print_token(Token) println
+
 fn main(u64: argc &&char: argv) {
 
     argc 2 < if {
@@ -22,7 +24,14 @@ fn main(u64: argc &&char: argv) {
 
     as [source]
 
-    file source #Str cast Scanner.new Scanner.scan_tokens 
-    as [x]
+    file source #Str cast Scanner.new Scanner.scan_tokens match {
+        Result::Err {
+            println
+            1 exit
+        }
+        Result::Ok {}
+    }
+
+    Vec.into_iter &print_token Iter.for_each 
 
 }

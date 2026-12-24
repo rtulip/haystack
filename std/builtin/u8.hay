@@ -7,3 +7,39 @@ impl Print<u8> {
         "%u\n"c swap printf drop
     }
 }
+
+impl Compare<u8 u8> {
+    fn eq(u8 u8) -> [bool] __untyped_eq
+    fn ne(u8 u8) -> [bool] __untyped_ne
+}
+
+impl Order<u8 u8> {
+    fn lt(u8 u8) -> [bool] __untyped_lt
+    fn le(u8 u8) -> [bool] __untyped_le
+    fn gt(u8 u8) -> [bool] __untyped_gt
+    fn ge(u8 u8) -> [bool] __untyped_ge
+}
+
+impl Add<u8 u8> {
+    u8: Output
+    fn add(u8: l u8: r) -> [u8] {
+        l #u64 cast r #u64 cast + #u8 cast
+    }
+}
+
+impl Sub<u8 u8> {
+    u8: Output
+    fn sub(u8: l u8: r) -> [u8] {
+        l #u64 cast r #u64 cast - #u8 cast
+    }
+}
+
+fn u8.try_from_u64(u64: n) -> [Option<u8>] {
+
+    n 256 < if {
+        n #u8 cast Option::Some
+    } else {
+        Option::None
+    }
+
+}

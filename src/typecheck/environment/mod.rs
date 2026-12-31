@@ -170,12 +170,11 @@ impl Environment {
 
         let q_a = typestore.freshen_impl(a, meta);
         let q_b = typestore.freshen_impl(b, meta);
-        if q_a
-            .args
-            .into_iter()
-            .zip(q_b.args)
-            .all(|(a, b)| typestore.unify_ty_ty(env, a, b, meta).is_ok())
-        {
+        if q_a.args.into_iter().zip(q_b.args).all(|(a, b)| {
+            typestore
+                .unify_ty_ty(env, a, b, meta, &mut Vec::new())
+                .is_ok()
+        }) {
             Err(InferenceError::conflicting_impls(
                 a.cid,
                 a.clone(),

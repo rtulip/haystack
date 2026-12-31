@@ -74,6 +74,7 @@ pub enum ConstraintOrigin {
     WhileCondition,
     PlaceProjection,
     WhileHeader,
+    CallExpr,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

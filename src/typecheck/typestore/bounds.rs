@@ -1,10 +1,15 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 
-use crate::typecheck::types::type_id::TypeId;
+use crate::typecheck::{constraint::ConstraintOrigin, types::type_id::TypeId};
 
-#[derive(Debug, Default)]
-pub struct TypeVarBounds {
-    pub solution: Option<TypeId>,
-    pub lower: HashSet<TypeId>,
-    pub upper: HashSet<TypeId>,
+#[derive(Debug, Clone)]
+pub struct BoundOrigin<M> {
+    pub meta: M,
+    pub origin: ConstraintOrigin,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypeVarBounds<M> {
+    pub lower: HashMap<TypeId, BoundOrigin<M>>,
+    pub upper: HashMap<TypeId, BoundOrigin<M>>,
 }

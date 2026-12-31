@@ -2700,7 +2700,7 @@ impl<'a, 'src> MonoContext<'a, 'src> {
 
                 if self
                     .typestore
-                    .unify_ty_ty(self.env, tid, fresh_tid, token)
+                    .unify_ty_ty(self.env, tid, fresh_tid, token, &mut Vec::new())
                     .is_ok()
                 {
                     let (_, tid) = self.typestore.normalize_ty(self.env, tid, token).unwrap();

@@ -6,11 +6,13 @@ use std::{
 };
 
 use inference::InferenceStatus;
+mod bounds;
 
 use crate::typecheck::{
     constraint::Member,
     expr::PlaceProjection,
     types::typ::{Stack, StackState},
+    typestore::bounds::TypeVarBounds,
 };
 use crate::typecheck::{
     constraint::{Constraint, ConstraintType},
@@ -90,6 +92,8 @@ pub struct TypeStore<M> {
     pub tyvar_origin: HashMap<TypeId, (TypeId, M)>,
     str_tid: Option<TypeId>,
 
+    bounds: Vec<TypeVarBounds>,
+
     revision: usize,
 }
 
@@ -119,6 +123,9 @@ where
             lookup: UnificationTable::new(),
             tyvar_origin: HashMap::new(),
             str_tid: None,
+
+            bounds: vec![],
+
             revision: 0,
         }
     }
@@ -828,8 +835,256 @@ where
         }
     }
 
+    fn add_subtype_bounds_args(
+        &mut self,
+        env: &Environment,
+        variances: &[Variance],
+        sub_args: &[TypeId],
+        super_args: &[TypeId],
+        origin: &ConstraintOrigin,
+        meta: &M,
+    ) -> Result<Vec<Constraint<M>>, InferenceError<M>>
+    where
+        M: Debug + Clone + PartialEq + Eq,
+    {
+        assert!(variances.len() == sub_args.len());
+        assert!(variances.len() == super_args.len());
+
+        let mut constraints = vec![];
+        for ((variance, sub_tid), super_tid) in variances.iter().zip(sub_args).zip(super_args) {
+            match variance {
+                Variance::Covariant => constraints
+                    .extend(self.add_subtype_bounds(env, *sub_tid, *super_tid, origin, meta)?),
+                Variance::Invariant => constraints.push(Constraint::new(
+                    ConstraintType::Equal(*super_tid, *sub_tid),
+                    origin.clone(),
+                    meta,
+                )),
+                Variance::Contravariant => {
+                    constraints
+                        .extend(self.add_subtype_bounds(env, *super_tid, *sub_tid, origin, meta)?);
+                }
+            };
+        }
+
+        Ok(constraints)
+    }
+
+    pub fn add_subtype_bounds(
+        &mut self,
+        env: &Environment,
+        subty: TypeId,
+        superty: TypeId,
+        origin: &ConstraintOrigin,
+        meta: &M,
+    ) -> Result<Vec<Constraint<M>>, InferenceError<M>>
+    where
+        M: Debug + Clone + PartialEq + Eq,
+    {
+        let (subty, subty_tid) =
+            self.normalize_ty(env, subty, meta)
+                .map_err(|kind| InferenceError {
+                    kind,
+                    origin: origin.clone(),
+                    meta: meta.clone(),
+                })?;
+        let (superty, superty_tid) =
+            self.normalize_ty(env, superty, meta)
+                .map_err(|kind| InferenceError {
+                    kind,
+                    origin: origin.clone(),
+                    meta: meta.clone(),
+                })?;
+
+        if subty_tid == superty_tid {
+            return Ok(vec![]);
+        }
+
+        match (subty, superty) {
+            (Type::TypeVar(subty), Type::TypeVar(superty)) => {
+                let mut constraints = vec![];
+                constraints.extend(self.add_lower_bound(superty, subty_tid, origin, meta));
+                constraints.extend(self.add_upper_bound(subty, superty_tid, origin, meta));
+                Ok(constraints)
+            }
+            (_, Type::TypeVar(superty)) => {
+                Ok(self.add_lower_bound(superty, subty_tid, origin, meta))
+            }
+            (Type::TypeVar(subty), _) => Ok(self.add_upper_bound(subty, superty_tid, origin, meta)),
+            (Type::Pointer(subty_inner), Type::Pointer(superty_inner)) => {
+                match (subty_inner.mutability, superty_inner.mutability) {
+                    (Mutability::Mutable, Mutability::Mutable) => {
+                        // &mut T <: &mut T
+                        // iff T == T
+                        Ok(vec![Constraint::new(
+                            ConstraintType::Equal(subty_tid, superty_tid),
+                            origin.clone(),
+                            meta,
+                        )])
+                    }
+                    (Mutability::Mutable, Mutability::Const)
+                    | (Mutability::Const, Mutability::Const) => {
+                        // A <: B
+                        // ---------
+                        // &mut A <: &B
+                        // &A <: &B
+                        self.add_subtype_bounds(
+                            env,
+                            subty_inner.tid,
+                            superty_inner.tid,
+                            origin,
+                            meta,
+                        )
+                    }
+                    (Mutability::Const, Mutability::Mutable) => Err(
+                        InferenceError::types_incompatible(superty_tid, subty_tid, origin, meta),
+                    ),
+                }
+            }
+            (Type::Variant(v), Type::Enum(e)) if v.eid == e.eid => {
+                assert!(v.args.len() == e.args.len());
+                let variances = self.get_enum_def(e.eid).variances.clone();
+                self.add_subtype_bounds_args(env, &variances, &v.args, &e.args, origin, meta)
+            }
+            (Type::Enum(sub_e), Type::Enum(super_e)) if sub_e.eid == super_e.eid => {
+                let variances = self.get_enum_def(sub_e.eid).variances.clone();
+                self.add_subtype_bounds_args(
+                    env,
+                    &variances,
+                    &sub_e.args,
+                    &super_e.args,
+                    origin,
+                    meta,
+                )
+            }
+            (Type::Variant(sub_v), Type::Variant(super_v))
+                if sub_v.eid == super_v.eid && sub_v.variant == super_v.variant =>
+            {
+                let variances = self.get_enum_def(sub_v.eid).variances.clone();
+                self.add_subtype_bounds_args(
+                    env,
+                    &variances,
+                    &sub_v.args,
+                    &super_v.args,
+                    origin,
+                    meta,
+                )
+            }
+            (Type::Struct(sub_s), Type::Struct(super_s)) if sub_s.sid == super_s.sid => {
+                let variances = self.get_struct_def(sub_s.sid).variances.clone();
+                self.add_subtype_bounds_args(
+                    env,
+                    &variances,
+                    &sub_s.args,
+                    &super_s.args,
+                    origin,
+                    meta,
+                )
+            }
+            (Type::Tuple(sub), Type::Tuple(sup)) if sub.len() == sup.len() => {
+                let mut constraints = vec![];
+                for (sub, sup) in sub.into_iter().zip(sup) {
+                    constraints.extend(self.add_subtype_bounds(env, sub, sup, origin, meta)?)
+                }
+
+                Ok(constraints)
+            }
+            (Type::Function(sub_f), Type::Function(super_f)) => {
+                if sub_f.input.len() != super_f.input.len() {
+                    todo!("Incompatible input arity");
+                }
+
+                let mut constraints = vec![];
+
+                for (subty, superty) in sub_f.input.iter().zip(super_f.input.iter()) {
+                    constraints
+                        .extend(self.add_subtype_bounds(env, *superty, *subty, origin, meta)?);
+                }
+
+                match (sub_f.output, super_f.output) {
+                    (StackState::Unreachable, _) => (),
+                    (StackState::Reachable(_), StackState::Unreachable) => todo!(),
+
+                    (StackState::Reachable(sub), StackState::Reachable(sup)) => {
+                        if sub.len() != sup.len() {
+                            todo!("Incompatible output arity")
+                        }
+
+                        for (subty, superty) in sub.iter().zip(sup.iter()) {
+                            constraints.extend(
+                                self.add_subtype_bounds(env, *subty, *superty, origin, meta)?,
+                            )
+                        }
+                    }
+                }
+
+                Ok(constraints)
+            }
+            (_, _) => todo!("Not a subtype"),
+        }
+    }
+
+    fn add_lower_bound(
+        &mut self,
+        var: TypeVar,
+        tid: TypeId,
+        origin: &ConstraintOrigin,
+        meta: &M,
+    ) -> Vec<Constraint<M>> {
+        assert!(var.0 < self.bounds.len());
+
+        if !self.bounds[var.0].lower.insert(tid) {
+            return Vec::new();
+        }
+
+        self.bounds[var.0]
+            .upper
+            .iter()
+            .map(|upper| {
+                Constraint::new(
+                    ConstraintType::Subtype {
+                        subty: tid,
+                        superty: *upper,
+                    },
+                    origin.clone(),
+                    meta,
+                )
+            })
+            .collect()
+    }
+
+    fn add_upper_bound(
+        &mut self,
+        var: TypeVar,
+        tid: TypeId,
+        origin: &ConstraintOrigin,
+        meta: &M,
+    ) -> Vec<Constraint<M>> {
+        assert!(var.0 < self.bounds.len());
+
+        if !self.bounds[var.0].upper.insert(tid) {
+            return Vec::new();
+        }
+
+        self.bounds[var.0]
+            .lower
+            .iter()
+            .map(|lower| {
+                Constraint::new(
+                    ConstraintType::Subtype {
+                        subty: *lower,
+                        superty: tid,
+                    },
+                    origin.clone(),
+                    meta,
+                )
+            })
+            .collect()
+    }
+
     /// Create a new, unused, TypeVar
     pub fn fresh_type_var(&mut self) -> TypeVar {
+        self.bounds.push(TypeVarBounds::default());
         self.lookup.new_key()
     }
 
@@ -1065,11 +1320,12 @@ where
 
     fn infer_fn_call(
         &mut self,
+        env: &Environment,
         func: &FunctionType,
         predicates: Vec<TypePredicate>,
         stack: &mut StackState,
         meta: &M,
-    ) -> Vec<Constraint<M>>
+    ) -> Result<Vec<Constraint<M>>, InferenceError<M>>
     where
         M: Debug + Clone + PartialEq + Eq,
     {
@@ -1101,28 +1357,30 @@ where
             expected: func.input.clone(),
         };
 
-        let constraints = split
-            .into_iter()
-            .rev()
-            .zip(func.input.iter().rev())
-            .map(|(found, expected)| {
-                Constraint::new(
-                    ConstraintType::Subtype {
-                        subty: found,
-                        superty: *expected,
-                    },
-                    constraint.clone(),
-                    meta,
-                )
-            })
-            .chain(predicates.into_iter().map(|pred| {
-                Constraint::new(ConstraintType::Predicate(pred), constraint.clone(), meta)
-            }))
-            .chain([argument_constraint]);
+        let mut constraints = vec![];
+
+        for (found, expected) in split.into_iter().rev().zip(func.input.iter().rev()) {
+            constraints.extend(self.add_subtype_bounds(
+                env,
+                found,
+                *expected,
+                &constraint,
+                meta,
+            )?);
+        }
+
+        predicates.into_iter().for_each(|pred| {
+            constraints.push(Constraint::new(
+                ConstraintType::Predicate(pred),
+                constraint.clone(),
+                meta,
+            ))
+        });
+        constraints.push(argument_constraint);
 
         stack.append_output(func.output.clone());
 
-        constraints.collect()
+        Ok(constraints)
     }
 
     fn substitute_place_projection<'src, Lookup>(
@@ -1246,7 +1504,7 @@ where
 
             (
                 tid,
-                self.infer_fn_call(&func, inst.predicates, stack, &meta),
+                self.infer_fn_call(env, &func, inst.predicates, stack, &meta)?,
             )
         } else {
             // If an identifier _isn't_ a funciton, then add the value to the stack.
@@ -1708,6 +1966,7 @@ where
     fn join_stacks(
         &mut self,
         stacks: &[StackState],
+        env: &Environment,
         constraints: &mut Vec<Constraint<M>>,
         meta: &M,
     ) -> Result<StackState, InferenceError<M>> {
@@ -1754,18 +2013,24 @@ where
 
         let output = StackState::Reachable(fresh_stack.clone());
 
+        let origin = ConstraintOrigin::Branching {
+            fresh_stack: output.reachable().clone(),
+            stacks: stacks.to_vec(),
+        };
+
         for (i, tid) in fresh_stack.into_iter().enumerate() {
-            let inputs = reachable.iter().map(|stack| stack[i]).collect();
+            let inputs: Vec<_> = reachable.iter().map(|stack| stack[i]).collect();
+
+            for input in &inputs {
+                constraints.extend(self.add_subtype_bounds(env, *input, tid, &origin, meta)?);
+            }
 
             constraints.push(Constraint::new(
                 ConstraintType::Join {
                     output: tid,
                     inputs,
                 },
-                ConstraintOrigin::Branching {
-                    fresh_stack: output.reachable().clone(),
-                    stacks: stacks.to_vec(),
-                },
+                origin.clone(),
                 meta,
             ));
         }
@@ -1803,7 +2068,7 @@ where
                     input: vec![],
                     output: vec![u8_tid].into(),
                 };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let e = Expr::u8(val, (expr.meta.clone(), self.function(func)));
                 Ok(InferenceInfo {
                     expr: e,
@@ -1816,7 +2081,7 @@ where
                     input: vec![],
                     output: vec![u8_tid].into(),
                 };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let e = Expr::u64(val, (expr.meta.clone(), self.function(func)));
                 Ok(InferenceInfo {
                     expr: e,
@@ -1829,7 +2094,7 @@ where
                     input: vec![],
                     output: vec![bool_tid].into(),
                 };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let e = Expr::bool(val, (expr.meta, self.function(func)));
                 Ok(InferenceInfo {
                     expr: e,
@@ -1842,7 +2107,7 @@ where
                     input: vec![],
                     output: vec![str_tid].into(),
                 };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let e = Expr::string(s, (expr.meta, self.function(func)));
                 Ok(InferenceInfo {
                     expr: e,
@@ -1856,7 +2121,7 @@ where
                     input: vec![],
                     output: vec![char_ptr].into(),
                 };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let e = Expr::cstring(s, (expr.meta, self.function(func)));
                 Ok(InferenceInfo {
                     expr: e,
@@ -1869,7 +2134,7 @@ where
                     input: vec![],
                     output: vec![char_tid].into(),
                 };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let e = Expr::char(val, (expr.meta.clone(), self.function(func)));
                 Ok(InferenceInfo {
                     expr: e,
@@ -1942,7 +2207,7 @@ where
                 let tid = stack.pop().unwrap();
                 let (_, tid) = self.substitute_one(tid);
                 if let Some(Type::Function(mut func)) = self.get(tid).cloned() {
-                    let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                    let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                     func.input.push(tid);
                     let expr_tid = self.function(func);
                     let e = Expr::call((expr.meta, expr_tid));
@@ -1974,7 +2239,7 @@ where
             }
             ExprKind::UncheckedCast => {
                 let func = self.uncheckec_cast_fn();
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::unchecked_cast((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -1984,7 +2249,7 @@ where
             }
             ExprKind::UntypedEq => {
                 let func = self.untyped_ord_or_cmp_fn();
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::untyped_eq((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -1994,7 +2259,7 @@ where
             }
             ExprKind::UntypedNe => {
                 let func = self.untyped_ord_or_cmp_fn();
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::untyped_ne((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -2004,7 +2269,7 @@ where
             }
             ExprKind::UntypedLt => {
                 let func = self.untyped_ord_or_cmp_fn();
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::untyped_lt((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -2014,7 +2279,7 @@ where
             }
             ExprKind::UntypedLe => {
                 let func = self.untyped_ord_or_cmp_fn();
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::untyped_le((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -2024,7 +2289,7 @@ where
             }
             ExprKind::UntypedGt => {
                 let func = self.untyped_ord_or_cmp_fn();
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::untyped_gt((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -2034,7 +2299,7 @@ where
             }
             ExprKind::UntypedGe => {
                 let func = self.untyped_ord_or_cmp_fn();
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::untyped_ge((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -2050,7 +2315,8 @@ where
                 let ty_tid = stack.pop().unwrap();
                 if let Some(Type::Type(tid)) = self.get(ty_tid).cloned() {
                     let mut constructor = self.generate_constructor(tid)?;
-                    let constraints = self.infer_fn_call(&constructor, vec![], stack, &expr.meta);
+                    let constraints =
+                        self.infer_fn_call(env, &constructor, vec![], stack, &expr.meta)?;
 
                     constructor.input.push(ty_tid);
                     let expr_tid = self.function(constructor);
@@ -2073,7 +2339,7 @@ where
 
                 let tid = *stack.reachable().last().unwrap();
                 let unpack_fn = self.generate_unpack_function(tid)?;
-                let constraints = self.infer_fn_call(&unpack_fn, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &unpack_fn, vec![], stack, &expr.meta)?;
 
                 let expr_tid = self.function(unpack_fn);
                 let e = Expr::unpack((expr.meta, expr_tid));
@@ -2096,7 +2362,7 @@ where
                     output: vec![u64_tid].into(),
                 };
 
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::sizeof((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -2201,7 +2467,7 @@ where
                     todo!("Error: Empty match")
                 }
 
-                let fresh_stack = self.join_stacks(&stacks, &mut constraints, &expr.meta)?;
+                let fresh_stack = self.join_stacks(&stacks, env, &mut constraints, &expr.meta)?;
                 let expr_tid = self.function(FunctionType {
                     input,
                     output: fresh_stack.clone(),
@@ -2299,6 +2565,7 @@ where
                 // Compute the LUB of all three stacks.
                 let fresh_stack = self.join_stacks(
                     &[stack_before.clone(), condition_output, stack.clone()],
+                    env,
                     &mut constraints,
                     &expr.meta,
                 )?;
@@ -2364,8 +2631,12 @@ where
                 )?;
                 constraints.extend(constrs);
 
-                let fresh_stack =
-                    self.join_stacks(&[then_stack, otherwise_stack], &mut constraints, &expr.meta)?;
+                let fresh_stack = self.join_stacks(
+                    &[then_stack, otherwise_stack],
+                    env,
+                    &mut constraints,
+                    &expr.meta,
+                )?;
 
                 let expr_tid = self.function(FunctionType {
                     input,
@@ -2431,7 +2702,7 @@ where
                     output: vec![t_tid].into(),
                 };
 
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::read((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -2449,7 +2720,7 @@ where
                     output: vec![].into(),
                 };
 
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let expr_tid = self.function(func);
                 let e = Expr::write((expr.meta, expr_tid));
                 Ok(InferenceInfo {
@@ -2462,7 +2733,7 @@ where
                     Some(Type::Function(func)) => func.clone(),
                     _ => unreachable!(),
                 };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let e = Expr::add(tid, (expr.meta.clone(), self.function(func)));
                 Ok(InferenceInfo {
                     expr: e,
@@ -2474,7 +2745,7 @@ where
                     input: vec![tid, tid],
                     output: vec![tid].into(),
                 };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let e = Expr::sub(tid, (expr.meta.clone(), self.function(func)));
                 Ok(InferenceInfo {
                     expr: e,
@@ -2486,7 +2757,7 @@ where
                     input: vec![tid, tid],
                     output: vec![tid].into(),
                 };
-                let constraints = self.infer_fn_call(&func, vec![], stack, &expr.meta);
+                let constraints = self.infer_fn_call(env, &func, vec![], stack, &expr.meta)?;
                 let e = Expr::mul(tid, (expr.meta.clone(), self.function(func)));
                 Ok(InferenceInfo {
                     expr: e,
@@ -2499,7 +2770,7 @@ where
                 }
 
                 let constraints =
-                    Constraint::output_subtyping(target.reachable(), stack, &expr.meta);
+                    self.output_subtyping(target.reachable(), stack, env, &expr.meta)?;
                 let tid = self.function(FunctionType {
                     input: stack.reachable().clone(),
                     output: StackState::Unreachable,
@@ -3803,6 +4074,40 @@ where
         Ok(())
     }
 
+    fn output_subtyping(
+        &mut self,
+        expected_stack: &Stack,
+        found_stack: &StackState,
+        env: &Environment,
+        meta: &M,
+    ) -> Result<Vec<Constraint<M>>, InferenceError<M>> {
+        match found_stack {
+            StackState::Reachable(found_stack) => {
+                let mut constraints = vec![];
+                let origin = ConstraintOrigin::OutputSubtyping {
+                    expected: expected_stack.clone(),
+                    found: found_stack.clone(),
+                };
+                for (expected, found) in expected_stack.iter().rev().zip(found_stack.iter().rev()) {
+                    constraints
+                        .extend(self.add_subtype_bounds(env, *found, *expected, &origin, meta)?);
+                }
+
+                constraints.push(Constraint::new(
+                    ConstraintType::Arity {
+                        expected: expected_stack.clone(),
+                        found: found_stack.clone(),
+                    },
+                    origin,
+                    meta,
+                ));
+
+                Ok(constraints)
+            }
+            StackState::Unreachable => Ok(vec![]),
+        }
+    }
+
     pub fn type_check<'src, Lookup>(
         &mut self,
         expr: Expr<'src, M>,
@@ -3829,11 +4134,7 @@ where
         // Add constraint that the target and stack must be equal.
         match target {
             StackState::Reachable(target) => {
-                constraints.extend(Constraint::output_subtyping(
-                    target,
-                    &stack,
-                    &out_expr.meta.0,
-                ));
+                constraints.extend(self.output_subtyping(target, &stack, env, &out_expr.meta.0)?);
             }
             StackState::Unreachable => constraints.push(Constraint::new(
                 ConstraintType::Unreachable(stack.clone()),

@@ -956,22 +956,20 @@ where
                     Self::format_stack_ident(ident)
                 )?;
             }
-            ExprKind::Place(place) => match self.typestore.get(tid).unwrap() {
-                Type::Function(_) => {
-                    self.generate_function_call(&place.base, stack)?;
-                }
-                _ => {
-                    let ident = self.next_stack_ident();
-                    stack.push((tid, ident));
-                    writeln!(
-                        self.w,
-                        "    const {} {} = {};",
-                        Self::format_tid(tid),
-                        Self::format_stack_ident(ident),
-                        Self::format_place(place)
-                    )?;
-                }
+            ExprKind::Place(place) => {
+                let ident = self.next_stack_ident();
+                stack.push((tid, ident));
+                writeln!(
+                    self.w,
+                    "    const {} {} = {};",
+                    Self::format_tid(tid),
+                    Self::format_stack_ident(ident),
+                    Self::format_place(place)
+                )?;
             },
+            ExprKind::Invoke(place) => {
+                self.generate_function_call(&place.base, stack)?;
+            }
             ExprKind::Projection(proj) => {
                 let FunctionType { input, output } = self.get_stack_effect(tid);
 

@@ -79,6 +79,7 @@ pub enum ExprKind<'src, Meta> {
     String(&'src str),
     CString(&'src str),
     Place(Place<'src>),
+    Invoke(Place<'src>),
     Projection(Vec<PlaceProjection<'src>>),
     Ref {
         place: Place<'src>,
@@ -386,6 +387,7 @@ impl<'src, Meta> Expr<'src, Meta> {
             ExprKind::CString(s) => ExprKind::CString(s),
             ExprKind::Char(c) => ExprKind::Char(c),
             ExprKind::Place(place) => ExprKind::Place(place),
+            ExprKind::Invoke(place) => ExprKind::Invoke(place),
             ExprKind::Projection(proj) => ExprKind::Projection(proj),
             ExprKind::Ref { place, mutability } => ExprKind::Ref { place, mutability },
             ExprKind::Block(exprs) => {

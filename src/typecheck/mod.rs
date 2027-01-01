@@ -2573,6 +2573,24 @@ impl<'a, 'src> MonoContext<'a, 'src> {
                     ExprKind::Place(place)
                 }
             }
+            ExprKind::Invoke(place) => {
+                if (self.world.functions.contains_key(&place.base)
+                    || self.world.interface_fns.contains_key(&place.base))
+                    && place.projections.is_empty()
+                {
+                    ExprKind::Invoke(Place {
+                        base: self.resolve_function_instance(
+                            &token,
+                            place.base,
+                            tid,
+                            substitutions,
+                        ),
+                        projections: vec![],
+                    })
+                } else {
+                    ExprKind::Invoke(place)
+                }
+            },
             ExprKind::Ref { place, mutability } => {
                 if self.world.functions.contains_key(&place.base) && place.projections.is_empty() {
                     ExprKind::Ref {
@@ -5126,7 +5144,7 @@ mod variance_tests {
         let dog_ptr = typestore.pointer(dog_tid, Mutability::Const);
 
         assert!(typestore
-            .check_subtype(&env, dog_ptr, animal_ptr, &ORIGIN, &META)
+            .check_subtype(&env, dog_ptr, animal_ptr, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -5144,7 +5162,7 @@ mod variance_tests {
         let dog_mut_ptr = typestore.pointer(dog_tid, Mutability::Mutable);
 
         assert!(typestore
-            .check_subtype(&env, dog_mut_ptr, animal_ptr, &ORIGIN, &META)
+            .check_subtype(&env, dog_mut_ptr, animal_ptr, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -5162,7 +5180,7 @@ mod variance_tests {
         let dog_ptr = typestore.pointer(dog_tid, Mutability::Const);
 
         assert_eq!(
-            typestore.check_subtype(&env, dog_ptr, animal_mut_ptr, &ORIGIN, &META),
+            typestore.check_subtype(&env, dog_ptr, animal_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_mut_ptr,
                 dog_ptr,
@@ -5186,7 +5204,7 @@ mod variance_tests {
         let dog_mut_ptr = typestore.pointer(dog_tid, Mutability::Mutable);
 
         assert_eq!(
-            typestore.check_subtype(&env, dog_mut_ptr, animal_mut_ptr, &ORIGIN, &META),
+            typestore.check_subtype(&env, dog_mut_ptr, animal_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
@@ -5207,7 +5225,7 @@ mod variance_tests {
         let animal_mut_ptr = typestore.pointer(animal_tid, Mutability::Mutable);
 
         assert!(typestore
-            .check_subtype(&env, animal_mut_ptr, animal_mut_ptr, &ORIGIN, &META)
+            .check_subtype(&env, animal_mut_ptr, animal_mut_ptr, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -5229,7 +5247,7 @@ mod variance_tests {
         let dog_ptr_mut_ptr = typestore.pointer(dog_ptr_mut, Mutability::Const);
 
         assert!(typestore
-            .check_subtype(&env, dog_ptr_mut_ptr, animal_ptr_ptr, &ORIGIN, &META)
+            .check_subtype(&env, dog_ptr_mut_ptr, animal_ptr_ptr, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -5251,7 +5269,7 @@ mod variance_tests {
         let dog_ptr_mut_ptr = typestore.pointer(dog_ptr_mut, Mutability::Const);
 
         assert_eq!(
-            typestore.check_subtype(&env, dog_ptr_mut_ptr, animal_ptr_mut_ptr, &ORIGIN, &META),
+            typestore.check_subtype(&env, dog_ptr_mut_ptr, animal_ptr_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
@@ -5272,12 +5290,12 @@ mod variance_tests {
         let dog_ptr = typestore.pointer(dog_tid, Mutability::Const);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, dog_ptr, animal_ptr, &ORIGIN, &META),
-            Ok(animal_ptr)
+            typestore.join_ty_ty(&env, dog_ptr, animal_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, animal_ptr, dog_ptr, &ORIGIN, &META),
-            Ok(animal_ptr)
+            typestore.join_ty_ty(&env, animal_ptr, dog_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr))
         );
     }
 
@@ -5295,12 +5313,12 @@ mod variance_tests {
         let dog_mut_ptr = typestore.pointer(dog_tid, Mutability::Mutable);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, dog_mut_ptr, animal_ptr, &ORIGIN, &META),
-            Ok(animal_ptr)
+            typestore.join_ty_ty(&env, dog_mut_ptr, animal_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, animal_ptr, dog_mut_ptr, &ORIGIN, &META),
-            Ok(animal_ptr)
+            typestore.join_ty_ty(&env, animal_ptr, dog_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr))
         );
     }
 
@@ -5320,12 +5338,12 @@ mod variance_tests {
         let dog_ptr = typestore.pointer(dog_tid, Mutability::Const);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, dog_ptr, animal_mut_ptr, &ORIGIN, &META),
-            Ok(animal_ptr)
+            typestore.join_ty_ty(&env, dog_ptr, animal_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, animal_mut_ptr, dog_ptr, &ORIGIN, &META),
-            Ok(animal_ptr)
+            typestore.join_ty_ty(&env, animal_mut_ptr, dog_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr))
         );
     }
 
@@ -5340,12 +5358,12 @@ mod variance_tests {
         let dog_mut_ptr = typestore.pointer(dog_tid, Mutability::Mutable);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, dog_mut_ptr, animal_mut_ptr, &ORIGIN, &META),
-            Ok(animal_ptr)
+            typestore.join_ty_ty(&env, dog_mut_ptr, animal_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, animal_mut_ptr, dog_mut_ptr, &ORIGIN, &META),
-            Ok(animal_ptr)
+            typestore.join_ty_ty(&env, animal_mut_ptr, dog_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr))
         );
     }
 
@@ -5359,8 +5377,8 @@ mod variance_tests {
         let animal_mut_ptr = typestore.pointer(animal_tid, Mutability::Mutable);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, animal_mut_ptr, animal_mut_ptr, &ORIGIN, &META),
-            Ok(animal_mut_ptr)
+            typestore.join_ty_ty(&env, animal_mut_ptr, animal_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_mut_ptr))
         );
     }
 
@@ -5375,8 +5393,8 @@ mod variance_tests {
         let animal_mut_ptr = typestore.pointer(animal_tid, Mutability::Mutable);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, animal_mut_ptr, animal_ptr, &ORIGIN, &META),
-            Ok(animal_ptr)
+            typestore.join_ty_ty(&env, animal_mut_ptr, animal_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr))
         );
     }
 
@@ -5392,12 +5410,12 @@ mod variance_tests {
         let dog_mut_ptr_ptr = typestore.pointer(dog_mut_ptr, Mutability::Const);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, dog_mut_ptr_ptr, animal_ptr_ptr, &ORIGIN, &META),
-            Ok(animal_ptr_ptr)
+            typestore.join_ty_ty(&env, dog_mut_ptr_ptr, animal_ptr_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr_ptr))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, animal_ptr_ptr, dog_mut_ptr_ptr, &ORIGIN, &META),
-            Ok(animal_ptr_ptr)
+            typestore.join_ty_ty(&env, animal_ptr_ptr, dog_mut_ptr_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr_ptr))
         );
     }
 
@@ -5414,12 +5432,12 @@ mod variance_tests {
         let dog_ptr_mut_ptr = typestore.pointer(dog_ptr, Mutability::Mutable);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, animal_ptr_mut_ptr, dog_ptr_mut_ptr, &ORIGIN, &META),
-            Ok(animal_ptr_ptr)
+            typestore.join_ty_ty(&env, animal_ptr_mut_ptr, dog_ptr_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr_ptr))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, dog_ptr_mut_ptr, animal_ptr_mut_ptr, &ORIGIN, &META),
-            Ok(animal_ptr_ptr)
+            typestore.join_ty_ty(&env, dog_ptr_mut_ptr, animal_ptr_mut_ptr, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(animal_ptr_ptr))
         );
     }
 
@@ -5479,7 +5497,7 @@ mod variance_tests {
                 covariant_struct_dog,
                 covariant_struct_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -5488,7 +5506,7 @@ mod variance_tests {
                 covariant_struct_animal,
                 covariant_struct_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
@@ -5524,7 +5542,7 @@ mod variance_tests {
                 invariant_struct_animal,
                 invariant_struct_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -5533,7 +5551,7 @@ mod variance_tests {
                 invariant_struct_animal,
                 invariant_struct_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
@@ -5545,7 +5563,7 @@ mod variance_tests {
                 invariant_struct_dog,
                 invariant_struct_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
@@ -5557,7 +5575,7 @@ mod variance_tests {
                 invariant_struct_animal,
                 invariant_struct_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
     }
@@ -5590,7 +5608,7 @@ mod variance_tests {
                 contravariant_struct_animal,
                 contravariant_struct_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -5599,7 +5617,7 @@ mod variance_tests {
                 contravariant_struct_dog,
                 contravariant_struct_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
@@ -5611,7 +5629,7 @@ mod variance_tests {
                 contravariant_struct_animal,
                 contravariant_struct_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert!(typestore
@@ -5620,7 +5638,7 @@ mod variance_tests {
                 contravariant_struct_dog,
                 contravariant_struct_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
     }
@@ -5659,7 +5677,7 @@ mod variance_tests {
                 covariant_covariant_dog,
                 covariant_covariant_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -5668,7 +5686,7 @@ mod variance_tests {
                 covariant_covariant_animal,
                 covariant_covariant_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
@@ -5717,7 +5735,7 @@ mod variance_tests {
                 covariant_contravariant_dog,
                 covariant_contravariant_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
@@ -5729,7 +5747,7 @@ mod variance_tests {
                 covariant_contravariant_animal,
                 covariant_contravariant_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
     }
@@ -5775,7 +5793,7 @@ mod variance_tests {
                 contravariant_covariant_dog,
                 contravariant_covariant_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
@@ -5787,7 +5805,7 @@ mod variance_tests {
                 contravariant_covariant_animal,
                 contravariant_covariant_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
     }
@@ -5836,7 +5854,7 @@ mod variance_tests {
                 contravariant_contravariant_dog,
                 contravariant_contravariant_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -5845,7 +5863,7 @@ mod variance_tests {
                 contravariant_contravariant_animal,
                 contravariant_contravariant_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
@@ -5931,98 +5949,98 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.check_subtype(&env, co_inv_dog, co_inv_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, co_inv_dog, co_inv_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, co_inv_animal, co_inv_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, co_inv_animal, co_inv_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, co_inv_dog, co_inv_dog, &ORIGIN, &META)
+            .check_subtype(&env, co_inv_dog, co_inv_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, co_inv_animal, co_inv_animal, &ORIGIN, &META)
+            .check_subtype(&env, co_inv_animal, co_inv_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, contra_inv_dog, contra_inv_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, contra_inv_dog, contra_inv_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, contra_inv_animal, contra_inv_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, contra_inv_animal, contra_inv_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, contra_inv_dog, contra_inv_dog, &ORIGIN, &META)
+            .check_subtype(&env, contra_inv_dog, contra_inv_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, contra_inv_animal, contra_inv_animal, &ORIGIN, &META)
+            .check_subtype(&env, contra_inv_animal, contra_inv_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, inv_co_dog, inv_co_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_co_dog, inv_co_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, inv_co_animal, inv_co_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_co_animal, inv_co_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, inv_co_dog, inv_co_dog, &ORIGIN, &META)
+            .check_subtype(&env, inv_co_dog, inv_co_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, inv_co_animal, inv_co_animal, &ORIGIN, &META)
+            .check_subtype(&env, inv_co_animal, inv_co_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, inv_contra_dog, inv_contra_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_contra_dog, inv_contra_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, inv_contra_animal, inv_contra_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_contra_animal, inv_contra_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, inv_contra_dog, inv_contra_dog, &ORIGIN, &META)
+            .check_subtype(&env, inv_contra_dog, inv_contra_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, inv_contra_animal, inv_contra_animal, &ORIGIN, &META)
+            .check_subtype(&env, inv_contra_animal, inv_contra_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, inv_inv_dog, inv_inv_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_inv_dog, inv_inv_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, inv_inv_animal, inv_inv_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_inv_animal, inv_inv_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, inv_inv_dog, inv_inv_dog, &ORIGIN, &META)
+            .check_subtype(&env, inv_inv_dog, inv_inv_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, inv_inv_animal, inv_inv_animal, &ORIGIN, &META)
+            .check_subtype(&env, inv_inv_animal, inv_inv_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -6069,34 +6087,34 @@ mod variance_tests {
             .unwrap();
 
         assert!(typestore
-            .check_subtype(&env, mixed_dog_animal, mixed_animal_dog, &ORIGIN, &META)
+            .check_subtype(&env, mixed_dog_animal, mixed_animal_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert_eq!(
-            typestore.check_subtype(&env, mixed_animal_dog, mixed_dog_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, mixed_animal_dog, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, mixed_dog_dog, mixed_animal_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, mixed_dog_dog, mixed_animal_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, mixed_dog_animal, mixed_animal_animal, &ORIGIN, &META)
+            .check_subtype(&env, mixed_dog_animal, mixed_animal_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META)
+            .check_subtype(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert_eq!(
-            typestore.check_subtype(&env, mixed_dog_dog, mixed_dog_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, mixed_dog_dog, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META)
+            .check_subtype(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -6109,7 +6127,7 @@ mod variance_tests {
         let b = contravariant_struct(&mut typestore);
 
         assert_eq!(
-            typestore.check_subtype(&env, a, b, &ORIGIN, &META),
+            typestore.check_subtype(&env, a, b, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(b, a, &ORIGIN, &META))
         )
     }
@@ -6130,12 +6148,12 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, box_animal, box_dog, &ORIGIN, &META),
-            Ok(box_animal)
+            typestore.join_ty_ty(&env, box_animal, box_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(box_animal))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, box_dog, box_animal, &ORIGIN, &META),
-            Ok(box_animal)
+            typestore.join_ty_ty(&env, box_dog, box_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(box_animal))
         );
     }
 
@@ -6155,21 +6173,21 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, inv_animal, inv_animal, &ORIGIN, &META),
-            Ok(inv_animal)
+            typestore.join_ty_ty(&env, inv_animal, inv_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(inv_animal))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, inv_dog, inv_dog, &ORIGIN, &META),
-            Ok(inv_dog)
+            typestore.join_ty_ty(&env, inv_dog, inv_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(inv_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, inv_animal, inv_dog, &ORIGIN, &META),
+            typestore.join_ty_ty(&env, inv_animal, inv_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, inv_dog, inv_animal, &ORIGIN, &META),
+            typestore.join_ty_ty(&env, inv_dog, inv_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
@@ -6192,20 +6210,20 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_animal, contra_animal, &ORIGIN, &META),
-            Ok(contra_animal)
+            typestore.join_ty_ty(&env, contra_animal, contra_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_animal))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_dog, contra_dog, &ORIGIN, &META),
-            Ok(contra_dog)
+            typestore.join_ty_ty(&env, contra_dog, contra_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_animal, contra_dog, &ORIGIN, &META),
-            Ok(contra_dog)
+            typestore.join_ty_ty(&env, contra_animal, contra_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_dog, contra_animal, &ORIGIN, &META),
-            Ok(contra_dog)
+            typestore.join_ty_ty(&env, contra_dog, contra_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_dog))
         );
     }
 
@@ -6243,12 +6261,12 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, co_co_dog, co_co_animal, &ORIGIN, &META),
-            Ok(co_co_animal)
+            typestore.join_ty_ty(&env, co_co_dog, co_co_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(co_co_animal))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, co_co_animal, co_co_dog, &ORIGIN, &META),
-            Ok(co_co_animal)
+            typestore.join_ty_ty(&env, co_co_animal, co_co_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(co_co_animal))
         );
     }
 
@@ -6293,12 +6311,12 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, co_contra_dog, co_contra_animal, &ORIGIN, &META),
-            Ok(co_contra_dog)
+            typestore.join_ty_ty(&env, co_contra_dog, co_contra_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(co_contra_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, co_contra_animal, co_contra_dog, &ORIGIN, &META),
-            Ok(co_contra_dog)
+            typestore.join_ty_ty(&env, co_contra_animal, co_contra_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(co_contra_dog))
         );
     }
 
@@ -6343,12 +6361,12 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_co_dog, contra_co_animal, &ORIGIN, &META),
-            Ok(contra_co_dog)
+            typestore.join_ty_ty(&env, contra_co_dog, contra_co_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_co_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_co_animal, contra_co_dog, &ORIGIN, &META),
-            Ok(contra_co_dog)
+            typestore.join_ty_ty(&env, contra_co_animal, contra_co_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_co_dog))
         );
     }
 
@@ -6397,9 +6415,9 @@ mod variance_tests {
                 contra_contra_dog,
                 contra_contra_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
-            Ok(contra_contra_animal)
+            Ok(Some(contra_contra_animal))
         );
         assert_eq!(
             typestore.join_ty_ty(
@@ -6407,9 +6425,9 @@ mod variance_tests {
                 contra_contra_animal,
                 contra_contra_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
-            Ok(contra_contra_animal)
+            Ok(Some(contra_contra_animal))
         );
     }
 
@@ -6468,13 +6486,13 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_animal_dog, &ORIGIN, &META),
-            Ok(mixed_animal_dog)
+            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_animal_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_dog))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_animal_dog, mixed_dog_animal, &ORIGIN, &META),
-            Ok(mixed_animal_dog)
+            typestore.join_ty_ty(&env, mixed_animal_dog, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_dog))
         );
     }
 
@@ -6532,13 +6550,13 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_dog, mixed_animal_animal, &ORIGIN, &META),
-            Ok(mixed_animal_dog)
+            typestore.join_ty_ty(&env, mixed_dog_dog, mixed_animal_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_dog))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_animal_animal, mixed_dog_dog, &ORIGIN, &META),
-            Ok(mixed_animal_dog)
+            typestore.join_ty_ty(&env, mixed_animal_animal, mixed_dog_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_dog))
         );
     }
 
@@ -6591,13 +6609,13 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META),
-            Ok(mixed_dog_dog)
+            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_dog_dog))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_dog, mixed_dog_animal, &ORIGIN, &META),
-            Ok(mixed_dog_dog)
+            typestore.join_ty_ty(&env, mixed_dog_dog, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_dog_dog))
         );
     }
 
@@ -6650,13 +6668,13 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_animal_animal, &ORIGIN, &META),
-            Ok(mixed_animal_animal)
+            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_animal_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_animal))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_animal_animal, mixed_dog_animal, &ORIGIN, &META),
-            Ok(mixed_animal_animal)
+            typestore.join_ty_ty(&env, mixed_animal_animal, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_animal))
         );
     }
 
@@ -6669,7 +6687,7 @@ mod variance_tests {
         let b = contravariant_struct(&mut typestore);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, a, b, &ORIGIN, &META),
+            typestore.join_ty_ty(&env, a, b, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(a, b, &ORIGIN, &META))
         )
     }
@@ -6731,7 +6749,7 @@ mod variance_tests {
                 covariant_enum_dog,
                 covariant_enum_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -6740,7 +6758,7 @@ mod variance_tests {
                 covariant_enum_animal,
                 covariant_enum_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
@@ -6775,7 +6793,7 @@ mod variance_tests {
                 invariant_enum_animal,
                 invariant_enum_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -6784,7 +6802,7 @@ mod variance_tests {
                 invariant_enum_animal,
                 invariant_enum_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
@@ -6796,7 +6814,7 @@ mod variance_tests {
                 invariant_enum_dog,
                 invariant_enum_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
@@ -6808,7 +6826,7 @@ mod variance_tests {
                 invariant_enum_animal,
                 invariant_enum_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
     }
@@ -6841,7 +6859,7 @@ mod variance_tests {
                 contravariant_enum_animal,
                 contravariant_enum_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -6850,7 +6868,7 @@ mod variance_tests {
                 contravariant_enum_dog,
                 contravariant_enum_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
@@ -6862,7 +6880,7 @@ mod variance_tests {
                 contravariant_enum_animal,
                 contravariant_enum_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert!(typestore
@@ -6871,7 +6889,7 @@ mod variance_tests {
                 contravariant_enum_dog,
                 contravariant_enum_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
     }
@@ -6910,7 +6928,7 @@ mod variance_tests {
                 covariant_covariant_dog,
                 covariant_covariant_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -6919,7 +6937,7 @@ mod variance_tests {
                 covariant_covariant_animal,
                 covariant_covariant_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
@@ -6968,7 +6986,7 @@ mod variance_tests {
                 covariant_contravariant_dog,
                 covariant_contravariant_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
@@ -6980,7 +6998,7 @@ mod variance_tests {
                 covariant_contravariant_animal,
                 covariant_contravariant_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
     }
@@ -7025,7 +7043,7 @@ mod variance_tests {
                 contravariant_covariant_dog,
                 contravariant_covariant_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
@@ -7037,7 +7055,7 @@ mod variance_tests {
                 contravariant_covariant_animal,
                 contravariant_covariant_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
     }
@@ -7086,7 +7104,7 @@ mod variance_tests {
                 contravariant_contravariant_dog,
                 contravariant_contravariant_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             )
             .is_ok());
         assert_eq!(
@@ -7095,7 +7113,7 @@ mod variance_tests {
                 contravariant_contravariant_animal,
                 contravariant_contravariant_dog,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
@@ -7181,98 +7199,98 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.check_subtype(&env, co_inv_dog, co_inv_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, co_inv_dog, co_inv_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, co_inv_animal, co_inv_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, co_inv_animal, co_inv_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, co_inv_dog, co_inv_dog, &ORIGIN, &META)
+            .check_subtype(&env, co_inv_dog, co_inv_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, co_inv_animal, co_inv_animal, &ORIGIN, &META)
+            .check_subtype(&env, co_inv_animal, co_inv_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, contra_inv_dog, contra_inv_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, contra_inv_dog, contra_inv_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, contra_inv_animal, contra_inv_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, contra_inv_animal, contra_inv_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, contra_inv_dog, contra_inv_dog, &ORIGIN, &META)
+            .check_subtype(&env, contra_inv_dog, contra_inv_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, contra_inv_animal, contra_inv_animal, &ORIGIN, &META)
+            .check_subtype(&env, contra_inv_animal, contra_inv_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, inv_co_dog, inv_co_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_co_dog, inv_co_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, inv_co_animal, inv_co_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_co_animal, inv_co_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, inv_co_dog, inv_co_dog, &ORIGIN, &META)
+            .check_subtype(&env, inv_co_dog, inv_co_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, inv_co_animal, inv_co_animal, &ORIGIN, &META)
+            .check_subtype(&env, inv_co_animal, inv_co_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, inv_contra_dog, inv_contra_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_contra_dog, inv_contra_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, inv_contra_animal, inv_contra_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_contra_animal, inv_contra_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, inv_contra_dog, inv_contra_dog, &ORIGIN, &META)
+            .check_subtype(&env, inv_contra_dog, inv_contra_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, inv_contra_animal, inv_contra_animal, &ORIGIN, &META)
+            .check_subtype(&env, inv_contra_animal, inv_contra_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, inv_inv_dog, inv_inv_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_inv_dog, inv_inv_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, inv_inv_animal, inv_inv_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, inv_inv_animal, inv_inv_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, inv_inv_dog, inv_inv_dog, &ORIGIN, &META)
+            .check_subtype(&env, inv_inv_dog, inv_inv_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, inv_inv_animal, inv_inv_animal, &ORIGIN, &META)
+            .check_subtype(&env, inv_inv_animal, inv_inv_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -7319,34 +7337,34 @@ mod variance_tests {
             .unwrap();
 
         assert!(typestore
-            .check_subtype(&env, mixed_dog_animal, mixed_animal_dog, &ORIGIN, &META)
+            .check_subtype(&env, mixed_dog_animal, mixed_animal_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert_eq!(
-            typestore.check_subtype(&env, mixed_animal_dog, mixed_dog_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, mixed_animal_dog, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, mixed_dog_dog, mixed_animal_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, mixed_dog_dog, mixed_animal_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, mixed_dog_animal, mixed_animal_animal, &ORIGIN, &META)
+            .check_subtype(&env, mixed_dog_animal, mixed_animal_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert!(typestore
-            .check_subtype(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META)
+            .check_subtype(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert_eq!(
-            typestore.check_subtype(&env, mixed_dog_dog, mixed_dog_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, mixed_dog_dog, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert!(typestore
-            .check_subtype(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META)
+            .check_subtype(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -7358,7 +7376,7 @@ mod variance_tests {
         let b = contravariant_enum(&mut typestore);
 
         assert_eq!(
-            typestore.check_subtype(&env, a, b, &ORIGIN, &META),
+            typestore.check_subtype(&env, a, b, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(b, a, &ORIGIN, &META))
         )
     }
@@ -7379,12 +7397,12 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, box_animal, box_dog, &ORIGIN, &META),
-            Ok(box_animal)
+            typestore.join_ty_ty(&env, box_animal, box_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(box_animal))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, box_dog, box_animal, &ORIGIN, &META),
-            Ok(box_animal)
+            typestore.join_ty_ty(&env, box_dog, box_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(box_animal))
         );
     }
 
@@ -7404,21 +7422,21 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, inv_animal, inv_animal, &ORIGIN, &META),
-            Ok(inv_animal)
+            typestore.join_ty_ty(&env, inv_animal, inv_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(inv_animal))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, inv_dog, inv_dog, &ORIGIN, &META),
-            Ok(inv_dog)
+            typestore.join_ty_ty(&env, inv_dog, inv_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(inv_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, inv_animal, inv_dog, &ORIGIN, &META),
+            typestore.join_ty_ty(&env, inv_animal, inv_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, inv_dog, inv_animal, &ORIGIN, &META),
+            typestore.join_ty_ty(&env, inv_dog, inv_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
@@ -7441,20 +7459,20 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_animal, contra_animal, &ORIGIN, &META),
-            Ok(contra_animal)
+            typestore.join_ty_ty(&env, contra_animal, contra_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_animal))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_dog, contra_dog, &ORIGIN, &META),
-            Ok(contra_dog)
+            typestore.join_ty_ty(&env, contra_dog, contra_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_animal, contra_dog, &ORIGIN, &META),
-            Ok(contra_dog)
+            typestore.join_ty_ty(&env, contra_animal, contra_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_dog, contra_animal, &ORIGIN, &META),
-            Ok(contra_dog)
+            typestore.join_ty_ty(&env, contra_dog, contra_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_dog))
         );
     }
 
@@ -7492,12 +7510,12 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, co_co_dog, co_co_animal, &ORIGIN, &META),
-            Ok(co_co_animal)
+            typestore.join_ty_ty(&env, co_co_dog, co_co_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(co_co_animal))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, co_co_animal, co_co_dog, &ORIGIN, &META),
-            Ok(co_co_animal)
+            typestore.join_ty_ty(&env, co_co_animal, co_co_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(co_co_animal))
         );
     }
 
@@ -7542,12 +7560,12 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, co_contra_dog, co_contra_animal, &ORIGIN, &META),
-            Ok(co_contra_dog)
+            typestore.join_ty_ty(&env, co_contra_dog, co_contra_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(co_contra_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, co_contra_animal, co_contra_dog, &ORIGIN, &META),
-            Ok(co_contra_dog)
+            typestore.join_ty_ty(&env, co_contra_animal, co_contra_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(co_contra_dog))
         );
     }
 
@@ -7592,12 +7610,12 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_co_dog, contra_co_animal, &ORIGIN, &META),
-            Ok(contra_co_dog)
+            typestore.join_ty_ty(&env, contra_co_dog, contra_co_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_co_dog))
         );
         assert_eq!(
-            typestore.join_ty_ty(&env, contra_co_animal, contra_co_dog, &ORIGIN, &META),
-            Ok(contra_co_dog)
+            typestore.join_ty_ty(&env, contra_co_animal, contra_co_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(contra_co_dog))
         );
     }
 
@@ -7646,9 +7664,9 @@ mod variance_tests {
                 contra_contra_dog,
                 contra_contra_animal,
                 &ORIGIN,
-                &META
+                &META, &mut Vec::new()
             ),
-            Ok(contra_contra_animal)
+            Ok(Some(contra_contra_animal))
         );
         assert_eq!(
             typestore.join_ty_ty(
@@ -7656,9 +7674,10 @@ mod variance_tests {
                 contra_contra_animal,
                 contra_contra_dog,
                 &ORIGIN,
-                &META
+                &META,
+                &mut Vec::new()
             ),
-            Ok(contra_contra_animal)
+            Ok(Some(contra_contra_animal))
         );
     }
 
@@ -7717,13 +7736,13 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_animal_dog, &ORIGIN, &META),
-            Ok(mixed_animal_dog)
+            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_animal_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_dog))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_animal_dog, mixed_dog_animal, &ORIGIN, &META),
-            Ok(mixed_animal_dog)
+            typestore.join_ty_ty(&env, mixed_animal_dog, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_dog))
         );
     }
 
@@ -7781,13 +7800,13 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_dog, mixed_animal_animal, &ORIGIN, &META),
-            Ok(mixed_animal_dog)
+            typestore.join_ty_ty(&env, mixed_dog_dog, mixed_animal_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_dog))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_animal_animal, mixed_dog_dog, &ORIGIN, &META),
-            Ok(mixed_animal_dog)
+            typestore.join_ty_ty(&env, mixed_animal_animal, mixed_dog_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_dog))
         );
     }
 
@@ -7840,13 +7859,13 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META),
-            Ok(mixed_dog_dog)
+            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_dog_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_dog_dog))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_dog, mixed_dog_animal, &ORIGIN, &META),
-            Ok(mixed_dog_dog)
+            typestore.join_ty_ty(&env, mixed_dog_dog, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_dog_dog))
         );
     }
 
@@ -7899,13 +7918,13 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_animal_animal, &ORIGIN, &META),
-            Ok(mixed_animal_animal)
+            typestore.join_ty_ty(&env, mixed_dog_animal, mixed_animal_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_animal))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, mixed_animal_animal, mixed_dog_animal, &ORIGIN, &META),
-            Ok(mixed_animal_animal)
+            typestore.join_ty_ty(&env, mixed_animal_animal, mixed_dog_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(mixed_animal_animal))
         );
     }
 
@@ -7917,7 +7936,7 @@ mod variance_tests {
         let b = contravariant_enum(&mut typestore);
 
         assert_eq!(
-            typestore.join_ty_ty(&env, a, b, &ORIGIN, &META),
+            typestore.join_ty_ty(&env, a, b, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(a, b, &ORIGIN, &META))
         )
     }
@@ -7933,7 +7952,7 @@ mod variance_tests {
             .type_instance(&env, some, Some(vec![dog_tid]), &META)
             .unwrap();
         assert!(typestore
-            .check_subtype(&env, some_dog, some_dog, &ORIGIN, &META)
+            .check_subtype(&env, some_dog, some_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -7952,10 +7971,10 @@ mod variance_tests {
             .unwrap();
 
         assert!(typestore
-            .check_subtype(&env, some_dog, some_animal, &ORIGIN, &META)
+            .check_subtype(&env, some_dog, some_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert_eq!(
-            typestore.check_subtype(&env, some_animal, some_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, some_animal, some_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
@@ -7977,13 +7996,13 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.check_subtype(&env, some_dog, none_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, some_dog, none_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 none_dog, some_dog, &ORIGIN, &META
             ))
         );
         assert_eq!(
-            typestore.check_subtype(&env, none_dog, some_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, none_dog, some_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 some_dog, none_dog, &ORIGIN, &META
             ))
@@ -8005,10 +8024,10 @@ mod variance_tests {
             .unwrap();
 
         assert!(typestore
-            .check_subtype(&env, some_dog, option_dog, &ORIGIN, &META)
+            .check_subtype(&env, some_dog, option_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
         assert_eq!(
-            typestore.check_subtype(&env, option_dog, some_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, option_dog, some_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 some_dog, option_dog, &ORIGIN, &META
             ))
@@ -8039,11 +8058,11 @@ mod variance_tests {
             .unwrap();
 
         assert!(typestore
-            .check_subtype(&env, some_dog, option_animal, &ORIGIN, &META)
+            .check_subtype(&env, some_dog, option_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, option_animal, some_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, option_animal, some_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 some_dog,
                 option_animal,
@@ -8053,7 +8072,7 @@ mod variance_tests {
         );
 
         assert_eq!(
-            typestore.check_subtype(&env, some_animal, option_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, some_animal, option_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
@@ -8072,7 +8091,7 @@ mod variance_tests {
             .unwrap();
 
         assert_eq!(
-            typestore.check_subtype(&env, animal_tid, some_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, animal_tid, some_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 some_dog, animal_tid, &ORIGIN, &META
             ))
@@ -8101,11 +8120,11 @@ mod variance_tests {
         // Variant<Dog> <: Variant<Animal>
 
         assert!(typestore
-            .check_subtype(&env, variant_dog, variant_animal, &ORIGIN, &META)
+            .check_subtype(&env, variant_dog, variant_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, variant_animal, variant_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, variant_animal, variant_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
@@ -8136,11 +8155,11 @@ mod variance_tests {
         // Variant<Dog> </: Variant<Animal>
 
         assert!(typestore
-            .check_subtype(&env, variant_animal, variant_dog, &ORIGIN, &META)
+            .check_subtype(&env, variant_animal, variant_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert_eq!(
-            typestore.check_subtype(&env, variant_dog, variant_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, variant_dog, variant_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
@@ -8171,25 +8190,25 @@ mod variance_tests {
         // Variant<Animal> </: Variant<Dog>
 
         assert_eq!(
-            typestore.check_subtype(&env, variant_dog, variant_animal, &ORIGIN, &META),
+            typestore.check_subtype(&env, variant_dog, variant_animal, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 animal_tid, dog_tid, &ORIGIN, &META
             ))
         );
 
         assert_eq!(
-            typestore.check_subtype(&env, variant_animal, variant_dog, &ORIGIN, &META),
+            typestore.check_subtype(&env, variant_animal, variant_dog, &ORIGIN, &META, &mut Vec::new()),
             Err(InferenceError::types_incompatible(
                 dog_tid, animal_tid, &ORIGIN, &META
             ))
         );
 
         assert!(typestore
-            .check_subtype(&env, variant_dog, variant_dog, &ORIGIN, &META)
+            .check_subtype(&env, variant_dog, variant_dog, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
 
         assert!(typestore
-            .check_subtype(&env, variant_animal, variant_animal, &ORIGIN, &META)
+            .check_subtype(&env, variant_animal, variant_animal, &ORIGIN, &META, &mut Vec::new())
             .is_ok());
     }
 
@@ -8218,13 +8237,13 @@ mod variance_tests {
         // = Some<Animal>
 
         assert_eq!(
-            typestore.join_ty_ty(&env, some_dog, some_animal, &ORIGIN, &META),
-            Ok(some_animal)
+            typestore.join_ty_ty(&env, some_dog, some_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(some_animal))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, some_animal, some_dog, &ORIGIN, &META),
-            Ok(some_animal)
+            typestore.join_ty_ty(&env, some_animal, some_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(some_animal))
         );
     }
 
@@ -8257,13 +8276,13 @@ mod variance_tests {
         // = Option<Animal>
 
         assert_eq!(
-            typestore.join_ty_ty(&env, some_dog, none_animal, &ORIGIN, &META),
-            Ok(option_animal)
+            typestore.join_ty_ty(&env, some_dog, none_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(option_animal))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, none_animal, some_dog, &ORIGIN, &META),
-            Ok(option_animal)
+            typestore.join_ty_ty(&env, none_animal, some_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(option_animal))
         );
     }
 
@@ -8295,13 +8314,13 @@ mod variance_tests {
         // = Option<Animal>
 
         assert_eq!(
-            typestore.join_ty_ty(&env, some_dog, option_animal, &ORIGIN, &META),
-            Ok(option_animal)
+            typestore.join_ty_ty(&env, some_dog, option_animal, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(option_animal))
         );
 
         assert_eq!(
-            typestore.join_ty_ty(&env, option_animal, some_dog, &ORIGIN, &META),
-            Ok(option_animal)
+            typestore.join_ty_ty(&env, option_animal, some_dog, &ORIGIN, &META, &mut Vec::new()),
+            Ok(Some(option_animal))
         );
     }
 }

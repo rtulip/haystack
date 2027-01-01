@@ -710,6 +710,31 @@ where
                     },
                 )
             }
+            ExprKind::Invoke(mut place) => {
+                let Type::Function(FunctionType { input, output }) =
+                    self.get(expr_tid).unwrap().clone()
+                else {
+                    unreachable!()
+                };
+                assert!(input.len() == 1);
+                assert!(output.is_reachable());
+                assert!(output.reachable().len() == 1);
+
+                self.substitute_place_projections(
+                    input[0],
+                    &mut place.projections,
+                    lookup,
+                    &expr.meta.0,
+                );
+
+                (
+                    unbound,
+                    Expr {
+                        expr: ExprKind::Invoke(place),
+                        meta: (expr.meta.0, output.reachable()[0]),
+                    },
+                )
+            },
             ExprKind::Ref {
                 mut place,
                 mutability,
@@ -1118,18 +1143,12 @@ where
     }
 
     /// Create a new, unused, TypeVar
-    #[track_caller]
     pub fn fresh_type_var(&mut self) -> TypeVar {
         self.bounds.push(TypeVarBounds {
             lower: HashMap::new(),
             upper: HashMap::new(),
         });
         let var = self.lookup.new_key();
-
-        if matches!(var.0, 362 | 363) {
-            eprintln!("Created {var:?} at {}", std::panic::Location::caller(),);
-        }
-
         var
     }
 
@@ -1147,9 +1166,6 @@ where
             *tid
         } else {
             let tyvar = self.fresh_type_var();
-            if matches!(tyvar.0, 362 | 363) {
-                eprintln!("freshened {tyvar:?} at {}", std::panic::Location::caller(),);
-            }
             let tid = self.intern(Type::TypeVar(tyvar));
             let origin_tid = self.intern(Type::TypeVar(var));
             assert!(self
@@ -1541,7 +1557,7 @@ where
         let scheme = env.get_var(&place.base).expect("Vars should be resolvable");
         let inst = self.freshen(scheme, &meta);
 
-        let (tid, constraints) = if let Some(func) = self.get_func(&inst.tid).cloned() {
+        let (tid, constraints, invoke) = if let Some(func) = self.get_func(&inst.tid).cloned() {
             if !place.projections.is_empty() {
                 todo!()
             }
@@ -1554,6 +1570,7 @@ where
             (
                 tid,
                 self.infer_fn_call(env, &func, inst.predicates, stack, &meta)?,
+                true
             )
         } else {
             // If an identifier _isn't_ a funciton, then add the value to the stack.
@@ -1580,12 +1597,19 @@ where
                 input: vec![inst.tid],
                 output: vec![tid].into(),
             });
-            (tid, constraints)
+            (tid, constraints, false)
         };
 
-        let e = Expr {
-            expr: ExprKind::Place(place),
-            meta: (meta, tid),
+        let e = if invoke {
+            Expr {
+                expr: ExprKind::Invoke(place),
+                meta: (meta, tid),
+            }
+        } else {
+            Expr {
+                expr: ExprKind::Place(place),
+                meta: (meta, tid),
+            }
         };
 
         Ok(InferenceInfo {
@@ -1608,11 +1632,6 @@ where
         let scheme = env.get_var(&place.base).expect("Vars should be resolvable");
         let inst = self.freshen(scheme, &meta);
         let (tid, constraints) = self.infer_place_projections(inst.tid, &place.projections, &meta);
-        eprintln!("{meta:?}: Constraints:");
-        for constraint in &constraints {
-            eprintln!("    {}", self.fmt_constraint(constraint));
-        }
-
         let tid = if let Some(func) = self.get_func(&inst.tid).cloned() {
             if mutability != Mutability::Const {
                 return Err(InferenceError::mutable_ref_to_fn(
@@ -2106,7 +2125,6 @@ where
 
         while let Some(tid) = pending.pop() {
             let (ty, tid) = self.normalize_ty(env, tid, meta)?;
-            eprintln!("{tid:?}: {ty:?}");
             match ty {
                 Type::Function(func) => {
                     return Ok(Some(func));
@@ -2299,6 +2317,7 @@ where
                 })
             }
             ExprKind::Place(place) => self.infer_place(place, expr.meta, stack, env),
+            ExprKind::Invoke(_) => todo!(),
             ExprKind::Ref { place, mutability } => {
                 self.infer_ref(place, mutability, expr.meta, stack, env)
             }
@@ -3149,12 +3168,6 @@ where
     {
         let (left, left_tid) = self.normalize_ty(env, unnorm_left, meta)?;
         let (right, right_tid) = self.normalize_ty(env, unnorm_right, meta)?;
-
-        eprintln!(
-            "Unifying {} and {}",
-            self.fmt(left_tid),
-            self.fmt(right_tid)
-        );
 
         match (left, right) {
             (a, b) if a == b => Ok(InferenceStatus::Solved),
@@ -4277,11 +4290,6 @@ where
         let mut joined = first;
         for tid in rest {
             let Some(join) = self.join_ty_ty(env, joined, *tid, origin, meta, generated)? else {
-                eprintln!(
-                    "Couldn't join: {} and {}. Deferring",
-                    self.fmt(joined),
-                    self.fmt(*tid)
-                );
                 return Ok(InferenceStatus::Defer);
             };
 
@@ -4355,17 +4363,6 @@ where
                 Ok(InferenceStatus::Solved)
             }
             ConstraintType::Join { output, inputs } => {
-                // for idx in [837, 838, 854] {
-                //     let var = TypeVar(idx);
-                //     eprintln!("{var:?} -> {:?}", self.lookup.find_key(var));
-                // }
-
-                // eprintln!(
-                //     "Normalized join: {} = join({})",
-                //     self.fmt(*output),
-                //     self.fmt_many(inputs),
-                // );
-
                 self.check_join(
                     env,
                     *output,
@@ -4634,8 +4631,6 @@ where
     where
         M: Debug + Clone + PartialEq + Eq,
     {
-        eprintln!("Try Finalize One. Starting at {start}");
-
         for tyvar in (start..self.bounds.len())
             .into_iter()
             .map(|idx| TypeVar(idx))
@@ -4645,21 +4640,11 @@ where
 
             // If this is key has been reassigned, just continue
             if self.lookup.find_key(tyvar) != tyvar {
-                eprintln!("{meta:?}: Skipping {tyvar:?} as it's assigned to another key");
                 continue;
             }
 
             // if we already have a solution carry on.
             if let Some(tid) = self.lookup.get(tyvar) {
-                let bounds = &self.bounds[tyvar.0];
-
-                eprintln!(
-                    "{meta:?}: Skipping {tyvar:?} as it's already been assigned to {}",
-                    self.fmt(*tid)
-                );
-                eprintln!("    Lower Bounds: {}", self.fmt_many(bounds.lower.keys()));
-                eprintln!("    upper Bounds: {}", self.fmt_many(bounds.upper.keys()));
-
                 continue;
             }
 

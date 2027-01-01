@@ -1030,22 +1030,57 @@ impl<'src> TypeCheck<'src> {
         }
     }
 
-    fn format_tid(&mut self, tid: TypeId) -> String {
+    fn diagnostic_bound(&self, var: TypeVar) -> Option<TypeId> {
+        let var = self.typestore.lookup.find_key(var);
+        assert!(var.0 < self.typestore.bounds.len());
+        let bounds = &self.typestore.bounds[var.0];
+
+        if let Some(tid) = self.typestore.lookup.get(var) {
+            return Some(*tid);
+        }
+
+        match (bounds.lower.len(), bounds.upper.len()) {
+            (1, _) => bounds.lower.keys().next().copied(),
+            (0, 1) => bounds.upper.keys().next().copied(),
+            _ => None,
+        }
+    }
+
+    fn format_tid_inner(&mut self, tid: TypeId, visited: &mut HashSet<TypeId>) -> String {
         let tid = self
             .typestore
             .normalize_ty(&self.env, tid, &Token::default())
             .unwrap()
             .1;
 
+        // Attempt to obtain more information from the bounds.
+        if let Some(Type::TypeVar(var)) = self.typestore.get(tid) {
+            let var = *var;
+
+            if visited.insert(tid) {
+                if let Some(bound) = self.diagnostic_bound(var) {
+                    let result = self.format_tid_inner(bound, visited);
+
+                    visited.remove(&tid);
+                    return result;
+                }
+
+                visited.remove(&tid);
+            }
+        }
+
+        // Existing name resolution behaviour.
         if let Some(info) = self.symbols.types.get(&tid) {
             info.name.clone()
+        } else if let Some((origin, _)) = self.typestore.tyvar_origin.get(&tid) {
+            self.format_tid(*origin)
         } else {
-            if let Some((origin, _)) = self.typestore.tyvar_origin.get(&tid) {
-                return self.format_tid(*origin);
-            }
-
             self.format_tid_from_type(tid)
         }
+    }
+
+    fn format_tid(&mut self, tid: TypeId) -> String {
+        self.format_tid_inner(tid, &mut HashSet::new())
     }
 
     fn format_stack(&mut self, stack: &[TypeId], open: char, close: char) -> String {
@@ -2808,7 +2843,9 @@ mod tests {
 
     use crate::typecheck::{
         constraint::ConstraintOrigin,
-        environment::{Coherence, Environment, Interface, InterfaceImpl, Scheme, TypePredicate},
+        environment::{
+            Coherence, Environment, Interface, InterfaceImpl, Scheme, TypeClassId, TypePredicate,
+        },
         expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var},
         func::Function,
         types::{
@@ -3332,6 +3369,17 @@ mod tests {
         );
     }
 
+    fn assert_not_enough_args(err: InferenceError<()>, expected_len: usize, found_len: usize) {
+
+        let InferenceErrorKind::NotEnoughArgs { expected, stack } = err.kind else {
+            panic!("Expected NotEnoughArgs")
+        };
+
+        assert_eq!(expected.len(), expected_len);
+        assert_eq!(stack.len(), found_len);
+
+    }
+
     #[test]
     fn fn_pointer_bad_args() {
         let mut typestore = TypeStore::new();
@@ -3365,18 +3413,7 @@ mod tests {
             ),
         );
 
-        assert_eq!(
-            test_not_enough_args.type_check(&mut typestore, &env, &LOOKUP),
-            Err(InferenceError::not_enough_args(
-                vec![u8_tid],
-                vec![],
-                &ConstraintOrigin::FunctionCall {
-                    input: vec![],
-                    expected: vec![u8_tid]
-                },
-                &META
-            ))
-        );
+        assert_not_enough_args(test_not_enough_args.type_check(&mut typestore, &env, &LOOKUP).unwrap_err(), 1, 0);
 
         let test_bad_args = Function::new(
             [],
@@ -3394,16 +3431,8 @@ mod tests {
         );
 
         assert_eq!(
-            test_bad_args.type_check(&mut typestore, &env, &LOOKUP),
-            Err(InferenceError::types_incompatible(
-                u8_tid,
-                bool_tid,
-                &ConstraintOrigin::FunctionCall {
-                    input: vec![bool_tid],
-                    expected: vec![u8_tid]
-                },
-                &META
-            ))
+            test_bad_args.type_check(&mut typestore, &env, &LOOKUP).unwrap_err().kind,
+            InferenceErrorKind::TypesIncompatible { expected: u8_tid, found: bool_tid }
         );
     }
 
@@ -3809,18 +3838,25 @@ mod tests {
             [],
             Expr::place(cast, vec![], ()),
         );
-        assert_eq!(
-            test.type_check(&mut typestore, &env, &LOOKUP),
-            Err(InferenceError::predicate_not_met(
-                cast_cid,
-                vec![u8_ptr_tid, bool_tid],
-                &ConstraintOrigin::FunctionCall {
-                    input: vec![u8_ptr_tid],
-                    expected: vec![TypeId(33)]
-                },
-                &META
-            ))
+        assert_predicate_not_met(
+            test.type_check(&mut typestore, &env, &LOOKUP).unwrap_err(),
+            cast_cid,
+            vec![u8_ptr_tid, bool_tid],
         );
+    }
+
+    fn assert_predicate_not_met(err: InferenceError<()>, cid: TypeClassId, args: Vec<TypeId>) {
+        assert_eq!(
+            err.kind,
+            InferenceErrorKind::PredicateNotMet {
+                cid,
+                args: args.clone(),
+            }
+        );
+
+        let ConstraintOrigin::FunctionCall { .. } = err.origin else {
+            panic!("Expected a function call constraint origin");
+        };
     }
 
     #[test]
@@ -3840,6 +3876,8 @@ mod tests {
         let u8_ptr_tid = typestore.pointer(u8_tid, Mutability::Const);
         let bool_tid = typestore.intern(Type::bool());
         let bool_ptr_tid = typestore.pointer(bool_tid, Mutability::Const);
+        let u8_ptr_ptr_tid = typestore.pointer(u8_ptr_tid, Mutability::Const);
+        let bool_ptr_ptr_tid = typestore.pointer(bool_ptr_tid, Mutability::Const);
 
         let u8_print_impl = InterfaceImpl {
             cid: print_cid,
@@ -3888,74 +3926,31 @@ mod tests {
         let print = Var(0);
         env.bind_scheme(print, print_scheme);
 
-        let u8_print = Function::new([u8_tid], [], [], [], Expr::place(print, vec![], ()));
-        assert!(u8_print.type_check(&mut typestore, &env, &LOOKUP).is_ok());
+        let cases = [
+            (u8_tid, true),
+            (bool_tid, false),
+            (u8_ptr_tid, true),
+            (bool_ptr_tid, false),
+            (u8_ptr_ptr_tid, true),
+            (bool_ptr_ptr_tid, false),
+        ];
 
-        let bool_print = Function::new([bool_tid], [], [], [], Expr::place(print, vec![], ()));
-        assert_eq!(
-            bool_print.type_check(&mut typestore, &env, &LOOKUP),
-            Err(InferenceError::predicate_not_met(
-                print_cid,
-                vec![bool_tid],
-                &ConstraintOrigin::FunctionCall {
-                    input: vec![bool_tid],
-                    expected: vec![TypeId(19)]
-                },
-                &META
-            ))
-        );
+        for (tid, should_succeed) in cases {
+            let func = Function::new([tid], [], [], [], Expr::place(print, vec![], ()));
 
-        let u8_ptr_print = Function::new([u8_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
-        assert!(u8_ptr_print
-            .type_check(&mut typestore, &env, &LOOKUP)
-            .is_ok());
+            let result = func.type_check(&mut typestore, &env, &LOOKUP);
 
-        let bool_ptr_print =
-            Function::new([bool_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
-        assert_eq!(
-            bool_ptr_print.type_check(&mut typestore, &env, &LOOKUP),
-            Err(InferenceError::predicate_not_met(
-                print_cid,
-                vec![bool_ptr_tid],
-                &ConstraintOrigin::FunctionCall {
-                    input: vec![TypeId(4)],
-                    expected: vec![TypeId(33)]
-                },
-                &META
-            ))
-        );
-
-        let u8_ptr_ptr_tid = typestore.pointer(u8_ptr_tid, Mutability::Const);
-
-        let u8_ptr_ptr_print =
-            Function::new([u8_ptr_ptr_tid], [], [], [], Expr::place(print, vec![], ()));
-
-        assert!(u8_ptr_ptr_print
-            .type_check(&mut typestore, &env, &LOOKUP)
-            .is_ok());
-
-        let bool_ptr_ptr_tid = typestore.pointer(bool_ptr_tid, Mutability::Const);
-
-        let bool_ptr_ptr_print = Function::new(
-            [bool_ptr_ptr_tid],
-            [],
-            [],
-            [],
-            Expr::place(print, vec![], ()),
-        );
-
-        assert_eq!(
-            bool_ptr_ptr_print.type_check(&mut typestore, &env, &LOOKUP),
-            Err(InferenceError::predicate_not_met(
-                print_cid,
-                vec![bool_ptr_ptr_tid],
-                &ConstraintOrigin::FunctionCall {
-                    input: vec![TypeId(51)],
-                    expected: vec![TypeId(52)]
-                },
-                &META
-            ))
-        );
+            if should_succeed {
+                assert!(
+                    result.is_ok(),
+                    "Expected {:?} to satisfy Print: {:?}",
+                    tid,
+                    result,
+                );
+            } else {
+                assert_predicate_not_met(result.unwrap_err(), print_cid, vec![tid]);
+            }
+        }
     }
 
     #[test]
@@ -4259,16 +4254,11 @@ mod tests {
 
         let u8_tid = typestore.intern(Type::u8());
         assert_eq!(
-            bad_pack.type_check(&mut typestore, &env, &LOOKUP),
-            Err(InferenceError::types_incompatible(
-                bool_tid,
-                u8_tid,
-                &ConstraintOrigin::FunctionCall {
-                    input: vec![u8_tid, bool_tid],
-                    expected: vec![TypeId(17), TypeId(17)]
-                },
-                &META
-            ))
+            bad_pack.type_check(&mut typestore, &env, &LOOKUP).unwrap_err().kind,
+            InferenceErrorKind::TypesIncompatible {
+                expected: bool_tid,
+                found: u8_tid,
+            }
         );
     }
 

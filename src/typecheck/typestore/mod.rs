@@ -962,9 +962,9 @@ where
                             meta,
                         )
                     }
-                    (Mutability::Const, Mutability::Mutable) => Err(
-                        InferenceError::types_incompatible(superty_tid, subty_tid, origin, meta),
-                    ),
+                    (Mutability::Const, Mutability::Mutable) => {
+                        Err(self.classify_inference_error(superty_tid, subty_tid, origin, meta))
+                    }
                 }
             }
             (Type::Variant(v), Type::Enum(e)) if v.eid == e.eid => {
@@ -1064,12 +1064,7 @@ where
                 origin.clone(),
                 meta,
             )]),
-            (_, _) => Err(InferenceError::types_incompatible(
-                superty_tid,
-                subty_tid,
-                origin,
-                meta,
-            )),
+            (_, _) => Err(self.classify_inference_error(superty_tid, subty_tid, origin, meta)),
         }
     }
 
@@ -2125,7 +2120,7 @@ where
         let mut visited = HashSet::new();
 
         while let Some(tid) = pending.pop() {
-            let (ty, tid) = self.normalize_ty(env, tid, meta)?;
+            let (ty, _) = self.normalize_ty(env, tid, meta)?;
             match ty {
                 Type::Function(func) => {
                     return Ok(Some(func));
@@ -3156,6 +3151,45 @@ where
         }
     }
 
+    fn classify_inference_error(
+        &self,
+        expected_tid: TypeId,
+        found_tid: TypeId,
+        origin: &ConstraintOrigin,
+        meta: &M,
+    ) -> InferenceError<M> {
+        InferenceError {
+            kind: self.classify_incompatibility(expected_tid, found_tid),
+            origin: origin.clone(),
+            meta: meta.clone(),
+        }
+    }
+
+    fn classify_incompatibility(
+        &self,
+        expected_tid: TypeId,
+        found_tid: TypeId,
+    ) -> InferenceErrorKind {
+        let expected = self.get(expected_tid).unwrap();
+        let found = self.get(expected_tid).unwrap();
+
+        match (expected, found) {
+            (Type::RigidTypeVar(var), _) => InferenceErrorKind::TypeParameterConstrained {
+                var: *var,
+                tid: found_tid,
+            },
+            (_, Type::RigidTypeVar(var)) => InferenceErrorKind::TypeParameterConstrained {
+                var: *var,
+                tid: expected_tid,
+            },
+
+            _ => InferenceErrorKind::TypesIncompatible {
+                expected: expected_tid,
+                found: found_tid,
+            },
+        }
+    }
+
     pub fn unify_ty_ty(
         &mut self,
         env: &Environment,
@@ -3180,18 +3214,11 @@ where
                 _ if self.type_is_c_vararg_compatible(env, right_tid, meta) => {
                     Ok(InferenceStatus::Solved)
                 }
-                _ => Err(InferenceErrorKind::TypesIncompatible {
-                    expected: left_tid,
-                    found: right_tid,
-                }),
+                _ => Err(self.classify_incompatibility(left_tid, right_tid)),
             },
             (_, Type::Builtin(BuiltinType::CVarArgs)) => {
                 unreachable!("Users shouldn't be able to construct `...`")
             }
-            (Type::Builtin(_), Type::Builtin(_)) => Err(InferenceErrorKind::TypesIncompatible {
-                expected: left_tid,
-                found: right_tid,
-            }),
             (Type::RigidTypeVar(left), Type::RigidTypeVar(right)) if left == right => {
                 Ok(InferenceStatus::Solved)
             }
@@ -3207,39 +3234,9 @@ where
             (Type::Extern(left), Type::Extern(right)) if left == right => {
                 Ok(InferenceStatus::Solved)
             }
-            (Type::Extern(_), _) | (_, Type::Extern(_)) => {
-                Err(InferenceErrorKind::TypesIncompatible {
-                    expected: left_tid,
-                    found: right_tid,
-                })
-            }
             (Type::Type(left), Type::Type(right)) => {
                 self.unify_ty_ty(env, left, right, meta, generated)
             }
-            (Type::Type(_), _) | (_, Type::Type(_)) => Err(InferenceErrorKind::TypesIncompatible {
-                expected: left_tid,
-                found: right_tid,
-            }),
-            (Type::RigidTypeVar(var), _) => Err(InferenceErrorKind::TypeParameterConstrained {
-                var,
-                tid: right_tid,
-            }),
-            (_, Type::RigidTypeVar(var)) => {
-                Err(InferenceErrorKind::TypeParameterConstrained { var, tid: left_tid })
-            }
-            (
-                Type::Pointer(PointerType {
-                    mutability: mut_left,
-                    ..
-                }),
-                Type::Pointer(PointerType {
-                    mutability: mut_right,
-                    ..
-                }),
-            ) if mut_left != mut_right => Err(InferenceErrorKind::TypesIncompatible {
-                expected: left_tid,
-                found: right_tid,
-            }),
             (
                 Type::Pointer(PointerType {
                     mutability: mut_left,
@@ -3253,22 +3250,13 @@ where
                 self.unify_ty_ty(env, left_inner_tid, right_inner_tid, meta, generated)
             }
             (Type::Projection(_), _) | (_, Type::Projection(_)) => Ok(InferenceStatus::Defer),
-            (Type::Pointer(_), _) | (_, Type::Pointer(_)) => {
-                Err(InferenceErrorKind::TypesIncompatible {
-                    expected: left_tid,
-                    found: right_tid,
-                })
-            }
             (Type::Variant(left), Type::Variant(right)) => {
                 if left.eid != right.eid {
                     todo!("Type Conflict. Different enum types")
                 }
 
                 if left.variant != right.variant {
-                    return Err(InferenceErrorKind::TypesIncompatible {
-                        expected: left_tid,
-                        found: right_tid,
-                    });
+                    return Err(self.classify_incompatibility(left_tid, right_tid));
                 }
 
                 assert!(left.args.len() == right.args.len());
@@ -3285,18 +3273,9 @@ where
                     Ok(InferenceStatus::Solved)
                 }
             }
-            (Type::Enum(_), Type::Variant(_)) | (Type::Variant(_), Type::Enum(_)) => {
-                Err(InferenceErrorKind::TypesIncompatible {
-                    expected: left_tid,
-                    found: right_tid,
-                })
-            }
             (Type::Enum(left), Type::Enum(right)) => {
                 if left.eid != right.eid {
-                    return Err(InferenceErrorKind::TypesIncompatible {
-                        expected: left_tid,
-                        found: right_tid,
-                    });
+                    return Err(self.classify_incompatibility(left_tid, right_tid));
                 }
 
                 let mut status = InferenceStatus::Solved;
@@ -3311,23 +3290,10 @@ where
                 }
 
                 Ok(status)
-            }
-            (Type::Enum(_), _) | (_, Type::Enum(_)) => Err(InferenceErrorKind::TypesIncompatible {
-                expected: left_tid,
-                found: right_tid,
-            }),
-            (Type::Variant(_), _) | (_, Type::Variant(_)) => {
-                Err(InferenceErrorKind::TypesIncompatible {
-                    expected: left_tid,
-                    found: right_tid,
-                })
             }
             (Type::Struct(left), Type::Struct(right)) => {
                 if left.sid != right.sid {
-                    return Err(InferenceErrorKind::TypesIncompatible {
-                        expected: left_tid,
-                        found: right_tid,
-                    });
+                    return Err(self.classify_incompatibility(left_tid, right_tid));
                 }
 
                 let mut status = InferenceStatus::Solved;
@@ -3343,18 +3309,9 @@ where
 
                 Ok(status)
             }
-            (Type::Struct(_), _) | (_, Type::Struct(_)) => {
-                Err(InferenceErrorKind::TypesIncompatible {
-                    expected: left_tid,
-                    found: right_tid,
-                })
-            }
             (Type::Tuple(left), Type::Tuple(right)) => {
                 if left.len() != right.len() {
-                    return Err(InferenceErrorKind::TypesIncompatible {
-                        expected: left_tid,
-                        found: right_tid,
-                    });
+                    return Err(self.classify_incompatibility(left_tid, right_tid));
                 }
 
                 let mut status = InferenceStatus::Solved;
@@ -3370,18 +3327,9 @@ where
 
                 Ok(status)
             }
-            (Type::Tuple(_), _) | (_, Type::Tuple(_)) => {
-                Err(InferenceErrorKind::TypesIncompatible {
-                    expected: left_tid,
-                    found: right_tid,
-                })
-            }
             (Type::Function(left), Type::Function(right)) => {
                 if left.input.len() != right.input.len() {
-                    return Err(InferenceErrorKind::TypesIncompatible {
-                        expected: left_tid,
-                        found: right_tid,
-                    });
+                    return Err(self.classify_incompatibility(left_tid, right_tid));
                 }
 
                 let mut status = InferenceStatus::Solved;
@@ -3398,10 +3346,7 @@ where
                     (StackState::Unreachable, StackState::Unreachable) => (),
                     (StackState::Reachable(left), StackState::Reachable(right)) => {
                         if left.len() != right.len() {
-                            return Err(InferenceErrorKind::TypesIncompatible {
-                                expected: left_tid,
-                                found: right_tid,
-                            });
+                            return Err(self.classify_incompatibility(left_tid, right_tid));
                         }
 
                         for (left, right) in left.into_iter().zip(right) {
@@ -3412,25 +3357,18 @@ where
                             }
                         }
                     }
-
                     _ => {
-                        return Err(InferenceErrorKind::TypesIncompatible {
-                            expected: left_tid,
-                            found: right_tid,
-                        });
+                        return Err(self.classify_incompatibility(left_tid, right_tid));
                     }
                 }
 
                 Ok(status)
             }
-            (_, _) => todo!(
-                "{meta:?}: Unify {}, {}",
-                self.fmt(left_tid),
-                self.fmt(right_tid)
-            ),
+            (_, _) => Err(self.classify_incompatibility(left_tid, right_tid)),
         }
     }
 
+    #[cfg(test)]
     fn check_subtype_args(
         &mut self,
         env: &Environment,
@@ -3476,7 +3414,7 @@ where
                         .check_subtype(env, *super_tid, *sub_tid, origin, meta, generated)
                         .map_err(|e| match e.kind {
                             InferenceErrorKind::TypesIncompatible { expected, found } => {
-                                InferenceError::types_incompatible(found, expected, origin, &e.meta)
+                                self.classify_inference_error(found, expected, origin, &e.meta)
                             }
                             _ => e,
                         })?
@@ -3491,6 +3429,7 @@ where
         Ok(status)
     }
 
+    #[cfg(test)]
     pub fn check_subtype(
         &mut self,
         env: &Environment,
@@ -3546,9 +3485,9 @@ where
                             generated,
                         )
                     }
-                    (Mutability::Const, Mutability::Mutable) => Err(
-                        InferenceError::types_incompatible(superty_tid, subty_tid, origin, meta),
-                    ),
+                    (Mutability::Const, Mutability::Mutable) => {
+                        Err(self.classify_inference_error(superty_tid, subty_tid, origin, meta))
+                    }
                 }
             }
             (Type::Variant(v), Type::Enum(e)) if v.eid == e.eid => {
@@ -3770,9 +3709,7 @@ where
             return Ok(None);
         }
 
-        Err(InferenceError::types_incompatible(
-            left, right, origin, meta,
-        ))
+        Err(self.classify_inference_error(left, right, origin, meta))
     }
 
     fn meet_mut_const_ptr(
@@ -3799,9 +3736,7 @@ where
         if meet == mutable {
             Ok(Some(self.pointer(mutable, Mutability::Mutable)))
         } else {
-            Err(InferenceError::types_incompatible(
-                mutable, constant, origin, meta,
-            ))
+            Err(self.classify_inference_error(mutable, constant, origin, meta))
         }
     }
 
@@ -3914,15 +3849,11 @@ where
             (Type::Variant(left), Type::Variant(right))
                 if left.eid == right.eid && left.variant != right.variant =>
             {
-                Err(InferenceError::types_incompatible(
-                    left_tid, right_tid, origin, meta,
-                ))
+                Err(self.classify_inference_error(left_tid, right_tid, origin, meta))
             }
             (Type::Variant(left), Type::Variant(right)) if left.variant == right.variant => {
                 if left.eid != right.eid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
 
                 let variances = self.get_enum_def(left.eid).variances.clone();
@@ -3946,9 +3877,7 @@ where
             }
             (Type::Variant(v), Type::Enum(e)) => {
                 if v.eid != e.eid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
 
                 let variances = self.get_enum_def(e.eid).variances.clone();
@@ -3965,9 +3894,7 @@ where
             }
             (Type::Enum(e), Type::Variant(v)) => {
                 if e.eid != v.eid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
 
                 let variances = self.get_enum_def(e.eid).variances.clone();
@@ -3984,9 +3911,7 @@ where
             }
             (Type::Enum(left), Type::Enum(right)) => {
                 if left.eid != right.eid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
 
                 let variances = self.get_enum_def(left.eid).variances.clone();
@@ -4009,9 +3934,7 @@ where
             }
             (Type::Struct(left), Type::Struct(right)) => {
                 if left.sid != right.sid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
 
                 let variances = self.get_struct_def(left.sid).variances.clone();
@@ -4052,9 +3975,7 @@ where
                 {
                     Ok(None)
                 } else {
-                    Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ))
+                    Err(self.classify_inference_error(left_tid, right_tid, origin, meta))
                 }
             }
         }
@@ -4190,9 +4111,7 @@ where
             }
             (Type::Variant(left), Type::Variant(right)) if left.variant != right.variant => {
                 if left.eid != right.eid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
 
                 //  todo!("Handle variant specific Variances")
@@ -4216,9 +4135,7 @@ where
             }
             (Type::Variant(left), Type::Variant(right)) if left.variant == right.variant => {
                 if left.eid != right.eid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
                 let variances = self.get_enum_def(left.eid).variances.clone();
                 let Some(args) = self.join_args(
@@ -4241,9 +4158,7 @@ where
             }
             (Type::Variant(v), Type::Enum(e)) => {
                 if v.eid != e.eid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
                 let variances = self.get_enum_def(e.eid).variances.clone();
                 let Some(args) =
@@ -4255,9 +4170,7 @@ where
             }
             (Type::Enum(e), Type::Variant(v)) => {
                 if e.eid != v.eid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
                 let variances = self.get_enum_def(e.eid).variances.clone();
                 let Some(args) =
@@ -4269,9 +4182,7 @@ where
             }
             (Type::Enum(left), Type::Enum(right)) => {
                 if left.eid != right.eid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
 
                 let variances = self.get_enum_def(left.eid).variances.clone();
@@ -4294,9 +4205,7 @@ where
             }
             (Type::Struct(left), Type::Struct(right)) => {
                 if left.sid != right.sid {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
 
                 let variances = self.get_struct_def(left.sid).variances.clone();
@@ -4319,9 +4228,7 @@ where
             }
             (Type::Tuple(left), Type::Tuple(right)) => {
                 if left.len() != right.len() {
-                    return Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ));
+                    return Err(self.classify_inference_error(left_tid, right_tid, origin, meta));
                 }
 
                 let tids = left
@@ -4347,9 +4254,7 @@ where
                 {
                     Ok(None)
                 } else {
-                    Err(InferenceError::types_incompatible(
-                        left_tid, right_tid, origin, meta,
-                    ))
+                    Err(self.classify_inference_error(left_tid, right_tid, origin, meta))
                 }
             }
         }
@@ -4755,7 +4660,7 @@ where
             }
 
             // if we already have a solution carry on.
-            if let Some(tid) = self.lookup.get(tyvar) {
+            if self.lookup.get(tyvar).is_some() {
                 continue;
             }
 

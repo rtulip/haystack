@@ -1348,18 +1348,32 @@ impl<'src> TypeCheck<'src> {
                 e
             }
             (
-                ConstraintOrigin::WhileHeader { ..  },
+                ConstraintOrigin::WhileHeader { .. },
                 InferenceErrorKind::TypesIncompatible { expected, found },
             ) => HayError::new("Loop body constrains loop header", e.meta.loc.clone())
                 .with_hint(format!("Header requires: {}", self.format_tid(expected)))
                 .with_hint(format!("Constrained To : {}", self.format_tid(found))),
-            (ConstraintOrigin::WhileHeader { before, header, body }, InferenceErrorKind::JoinArity) => {
-                HayError::new("Loop stacks must be compatible", e.meta.loc.clone())
+            (
+                ConstraintOrigin::WhileHeader {
+                    before,
+                    header,
+                    body,
+                },
+                InferenceErrorKind::JoinArity,
+            ) => HayError::new("Loop stacks must be compatible", e.meta.loc.clone())
                 .with_hint("Stacks have different arity.")
-                .with_hint(format!("Initial Stack:   {}", self.format_stack_state(&before, '[', ']')))
-                .with_hint(format!("Condition Stack: {}", self.format_stack_state(&header, '[', ']')))
-                .with_hint(format!("Loop Body Stack: {}", self.format_stack_state(&body, '[', ']')))
-            },
+                .with_hint(format!(
+                    "Initial Stack:   {}",
+                    self.format_stack_state(&before, '[', ']')
+                ))
+                .with_hint(format!(
+                    "Condition Stack: {}",
+                    self.format_stack_state(&header, '[', ']')
+                ))
+                .with_hint(format!(
+                    "Loop Body Stack: {}",
+                    self.format_stack_state(&body, '[', ']')
+                )),
             (origin, kind) => todo!("Generate Error message for {origin:?}, {kind:?}"),
         }
     }

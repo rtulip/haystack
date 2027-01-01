@@ -2083,7 +2083,7 @@ where
                             header: stacks[1].clone(),
                             body: stacks[2].clone(),
                         }
-                    },
+                    }
                 },
                 meta: meta.clone(),
             });
@@ -2110,7 +2110,7 @@ where
                     header: stacks[1].clone(),
                     body: stacks[2].clone(),
                 }
-            },
+            }
         };
 
         for (i, tid) in fresh_stack.into_iter().enumerate() {
@@ -2748,7 +2748,8 @@ where
 
                 if let StackState::Reachable(fresh_stack) = &fresh_stack {
                     // The header must be the LUB, NOT the original input.
-                    for (header, joined) in header_stack.reachable().iter().zip(fresh_stack.iter()) {
+                    for (header, joined) in header_stack.reachable().iter().zip(fresh_stack.iter())
+                    {
                         constraints.push(Constraint::new(
                             ConstraintType::Equal(*header, *joined),
                             ConstraintOrigin::WhileHeader {
@@ -2973,6 +2974,7 @@ where
         tid: TypeId,
         meta: &M,
     ) -> Result<(Type, TypeId), InferenceErrorKind> {
+
         let (ty, tid) = match self.get(tid).expect("Type Ids should be resolvable") {
             Type::Builtin(b) => (Type::Builtin(*b), tid),
             Type::Extern(e) => (Type::Extern(*e), tid),
@@ -3128,6 +3130,63 @@ where
         Ok((ty, tid))
     }
 
+    fn unify_typevars(
+        &mut self,
+        left: TypeVar,
+        right: TypeVar,
+        generated: &mut Vec<Constraint<M>>,
+    ) -> Result<InferenceStatus, InferenceErrorKind>
+    where
+        M: Debug + Clone + PartialEq + Eq,
+    {
+        let left = self.lookup.find_key(left);
+        let right = self.lookup.find_key(right);
+
+        if left == right {
+            return Ok(InferenceStatus::Solved);
+        }
+
+        self.lookup
+            .unify_keys(left, right)
+            .map_err(|UnifiactionError(a, b)| {
+                self.classify_incompatibility(a, b)
+            })?;
+
+        let representative = self.lookup.find_key(left);
+
+        let replaced = if representative == left {
+            right
+        } else {
+            left
+        };
+
+        // Transfer the bounds from the replaced representative.
+        let lower = self.bounds[replaced.0].lower.clone();
+        let upper = self.bounds[replaced.0].upper.clone();
+
+        for (tid, info) in lower {
+            generated.extend(self.add_lower_bound(
+                representative,
+                tid,
+                &info.origin,
+                &info.meta,
+            ));
+        }
+
+        for (tid, info) in upper {
+            generated.extend(self.add_upper_bound(
+                representative,
+                tid,
+                &info.origin,
+                &info.meta,
+            ));
+        }
+
+        self.revision += 1;
+
+        Ok(InferenceStatus::Solved)
+    }
+
     fn unify_typevar(
         &mut self,
         var: TypeVar,
@@ -3264,13 +3323,7 @@ where
             (Type::RigidTypeVar(left), Type::RigidTypeVar(right)) if left == right => {
                 Ok(InferenceStatus::Solved)
             }
-            (Type::TypeVar(left), Type::TypeVar(right)) => {
-                self.lookup
-                    .unify_keys(left, right)
-                    .map_err(|UnifiactionError(_, _)| todo!())?;
-                self.revision += 1;
-                Ok(InferenceStatus::Solved)
-            }
+            (Type::TypeVar(left), Type::TypeVar(right)) => self.unify_typevars(left, right, generated),
             (Type::TypeVar(var), _) => self.unify_typevar(var, right_tid, generated),
             (_, Type::TypeVar(var)) => self.unify_typevar(var, left_tid, generated),
             (Type::Extern(left), Type::Extern(right)) if left == right => {
@@ -4680,6 +4733,64 @@ where
         }
     }
 
+    fn occurs_in(&self, tyvar: TypeVar, tid: TypeId) -> bool {
+        self.occurs_in_inner(self.lookup.find_key(tyvar), tid, &mut HashSet::new())
+    }
+
+    fn occurs_in_inner(&self, tyvar: TypeVar, tid: TypeId, visited: &mut HashSet<TypeId>) -> bool {
+        if !visited.insert(tid) {
+            return false;
+        }
+
+        match self.get(tid).expect("TypeIds should be resolvable") {
+            Type::TypeVar(other) => {
+                let other = self.lookup.find_key(*other);
+
+                if tyvar == other {
+                    true
+                } else if let Some(tid) = self.lookup.get(other) {
+                    self.occurs_in_inner(tyvar, *tid, visited)
+                } else {
+                    false
+                }
+            }
+
+            Type::RigidTypeVar(_) | Type::Builtin(_) | Type::Extern(_) => false,
+            Type::Function(FunctionType { input, output }) => {
+                input
+                    .iter()
+                    .any(|tid| self.occurs_in_inner(tyvar, *tid, visited))
+                    || match output {
+                        StackState::Reachable(output) => output
+                            .iter()
+                            .any(|tid| self.occurs_in_inner(tyvar, *tid, visited)),
+                        StackState::Unreachable => false,
+                    }
+            }
+            Type::Pointer(p) => self.occurs_in_inner(tyvar, p.tid, visited),
+            Type::Struct(s) => s
+                .args
+                .iter()
+                .any(|tid| self.occurs_in_inner(tyvar, *tid, visited)),
+            Type::Enum(e) => e
+                .args
+                .iter()
+                .any(|tid| self.occurs_in_inner(tyvar, *tid, visited)),
+            Type::Tuple(tids) => tids
+                .iter()
+                .any(|tid| self.occurs_in_inner(tyvar, *tid, visited)),
+            Type::Variant(v) => v
+                .args
+                .iter()
+                .any(|tid| self.occurs_in_inner(tyvar, *tid, visited)),
+            Type::Type(tid) => self.occurs_in_inner(tyvar, *tid, visited),
+            Type::Projection(proj) => proj
+                .args
+                .iter()
+                .any(|tid| self.occurs_in_inner(tyvar, *tid, visited)),
+        }
+    }
+
     fn try_finalize_one(
         &mut self,
         start: usize,
@@ -4710,14 +4821,17 @@ where
 
             let candidate = if let Some(tid) = lower
                 .iter()
-                .find(|tid| upper.contains(tid))
+                .find(|tid| upper.contains(tid) && !self.occurs_in(tyvar, **tid))
                 .or_else(|| {
-                    lower
-                        .iter()
-                        .find(|tid| self.has_no_proper_supertypes(**tid))
+                    lower.iter().find(|tid| {
+                        self.has_no_proper_supertypes(**tid) && !self.occurs_in(tyvar, **tid)
+                    })
                 })
-                .or_else(|| upper.iter().find(|tid| self.has_no_proper_subtypes(**tid)))
-            {
+                .or_else(|| {
+                    upper.iter().find(|tid| {
+                        self.has_no_proper_subtypes(**tid) && !self.occurs_in(tyvar, **tid)
+                    })
+                }) {
                 *tid
             } else {
                 match (lower.len(), upper.len()) {
@@ -4732,6 +4846,10 @@ where
                     _ => continue,
                 }
             };
+
+            if self.occurs_in(tyvar, candidate) {
+                continue;
+            }
 
             let revision = self.revision;
 

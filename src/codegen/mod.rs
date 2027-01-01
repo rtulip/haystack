@@ -966,7 +966,7 @@ where
                     Self::format_stack_ident(ident),
                     Self::format_place(place)
                 )?;
-            },
+            }
             ExprKind::Invoke(place) => {
                 self.generate_function_call(&place.base, stack)?;
             }

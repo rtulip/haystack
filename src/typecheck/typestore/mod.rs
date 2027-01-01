@@ -734,7 +734,7 @@ where
                         meta: (expr.meta.0, output.reachable()[0]),
                     },
                 )
-            },
+            }
             ExprKind::Ref {
                 mut place,
                 mutability,
@@ -1064,11 +1064,12 @@ where
                 origin.clone(),
                 meta,
             )]),
-            (_, _) => todo!(
-                "{meta:?}: {} </: {}",
-                self.fmt(subty_tid),
-                self.fmt(superty_tid)
-            ),
+            (_, _) => Err(InferenceError::types_incompatible(
+                superty_tid,
+                subty_tid,
+                origin,
+                meta,
+            )),
         }
     }
 
@@ -1570,7 +1571,7 @@ where
             (
                 tid,
                 self.infer_fn_call(env, &func, inst.predicates, stack, &meta)?,
-                true
+                true,
             )
         } else {
             // If an identifier _isn't_ a funciton, then add the value to the stack.
@@ -3754,6 +3755,56 @@ where
         }
     }
 
+    fn require_equal_types(
+        &self,
+        left: TypeId,
+        right: TypeId,
+        origin: &ConstraintOrigin,
+        meta: &M,
+    ) -> Result<Option<TypeId>, InferenceError<M>> {
+        if left == right {
+            return Ok(Some(left));
+        }
+
+        if self.contains_unresolved_types(left) || self.contains_unresolved_types(right) {
+            return Ok(None);
+        }
+
+        Err(InferenceError::types_incompatible(
+            left, right, origin, meta,
+        ))
+    }
+
+    fn meet_mut_const_ptr(
+        &mut self,
+        mutable: TypeId,
+        constant: TypeId,
+        origin: &ConstraintOrigin,
+        meta: &M,
+        env: &Environment,
+        generated: &mut Vec<Constraint<M>>,
+    ) -> Result<Option<TypeId>, InferenceError<M>> {
+        if mutable == constant {
+            return Ok(Some(self.pointer(mutable, Mutability::Mutable)));
+        }
+
+        if self.contains_unresolved_types(mutable) || self.contains_unresolved_types(constant) {
+            return Ok(None);
+        }
+
+        let Some(meet) = self.meet_ty_ty(env, mutable, constant, origin, meta, generated)? else {
+            return Ok(None);
+        };
+
+        if meet == mutable {
+            Ok(Some(self.pointer(mutable, Mutability::Mutable)))
+        } else {
+            Err(InferenceError::types_incompatible(
+                mutable, constant, origin, meta,
+            ))
+        }
+    }
+
     fn meet_args(
         &mut self,
         env: &Environment,
@@ -3763,7 +3814,7 @@ where
         origin: &ConstraintOrigin,
         meta: &M,
         generated: &mut Vec<Constraint<M>>,
-    ) -> Result<Vec<TypeId>, InferenceError<M>>
+    ) -> Result<Option<Vec<TypeId>>, InferenceError<M>>
     where
         M: Debug + Clone + PartialEq + Eq,
     {
@@ -3774,31 +3825,30 @@ where
         for ((variance, left), right) in variances.iter().zip(left).zip(right) {
             let tid = match variance {
                 Variance::Covariant => {
-                    self.meet_ty_ty(env, *left, *right, origin, meta, generated)?
+                    let Some(tid) = self.meet_ty_ty(env, *left, *right, origin, meta, generated)?
+                    else {
+                        return Ok(None);
+                    };
+                    tid
                 }
                 Variance::Invariant => {
-                    self.unify_ty_ty(env, *left, *right, meta, generated)
-                        .map_err(|kind| InferenceError {
-                            kind,
-                            origin: origin.clone(),
-                            meta: meta.clone(),
-                        })?;
-                    self.normalize_ty(env, *left, meta)
-                        .map_err(|kind| InferenceError {
-                            kind,
-                            origin: origin.clone(),
-                            meta: meta.clone(),
-                        })?
-                        .1
+                    let Some(tid) = self.require_equal_types(*left, *right, origin, meta)? else {
+                        return Ok(None);
+                    };
+                    tid
                 }
-                Variance::Contravariant => self
-                    .join_ty_ty(env, *left, *right, origin, meta, generated)?
-                    .unwrap(),
+                Variance::Contravariant => {
+                    let Some(tid) = self.join_ty_ty(env, *left, *right, origin, meta, generated)?
+                    else {
+                        return Ok(None);
+                    };
+                    tid
+                }
             };
 
             args.push(tid)
         }
-        Ok(args)
+        Ok(Some(args))
     }
 
     fn meet_ty_ty(
@@ -3809,7 +3859,7 @@ where
         origin: &ConstraintOrigin,
         meta: &M,
         generated: &mut Vec<Constraint<M>>,
-    ) -> Result<TypeId, InferenceError<M>>
+    ) -> Result<Option<TypeId>, InferenceError<M>>
     where
         M: Debug + Clone + PartialEq + Eq,
     {
@@ -3828,61 +3878,36 @@ where
                     meta: meta.clone(),
                 })?;
 
-        todo!(
-            "{meta:?}: Meet {} and {}",
-            self.fmt(left_tid),
-            self.fmt(right_tid)
-        );
-
         match (left, right) {
-            (_, _) if left_tid == right_tid => Ok(left_tid),
+            (_, _) if left_tid == right_tid => Ok(Some(left_tid)),
+
+            (Type::TypeVar(_), _) | (_, Type::TypeVar(_)) => Ok(None),
+
+            (Type::Projection(_), _) | (_, Type::Projection(_)) => Ok(None),
             (Type::Pointer(left), Type::Pointer(right)) => {
                 match (left.mutability, right.mutability) {
                     (Mutability::Mutable, Mutability::Mutable) => {
-                        self.unify_ty_ty(env, left.tid, right.tid, meta, generated)
-                            .map_err(|kind| InferenceError {
-                                kind,
-                                origin: origin.clone(),
-                                meta: meta.clone(),
-                            })?;
-                        let tid = self
-                            .normalize_ty(env, left.tid, meta)
-                            .map_err(|kind| InferenceError {
-                                kind,
-                                origin: origin.clone(),
-                                meta: meta.clone(),
-                            })?
-                            .1;
-                        Ok(self.pointer(tid, Mutability::Mutable))
+                        let Some(tid) =
+                            self.require_equal_types(left.tid, right.tid, origin, meta)?
+                        else {
+                            return Ok(None);
+                        };
+
+                        Ok(Some(self.pointer(tid, Mutability::Mutable)))
                     }
                     (Mutability::Mutable, Mutability::Const) => {
-                        self.check_subtype(env, left.tid, right.tid, origin, meta, generated)?;
-                        let tid = self
-                            .normalize_ty(env, left.tid, meta)
-                            .map_err(|kind| InferenceError {
-                                kind,
-                                origin: origin.clone(),
-                                meta: meta.clone(),
-                            })?
-                            .1;
-                        Ok(self.pointer(tid, Mutability::Mutable))
+                        self.meet_mut_const_ptr(left.tid, right.tid, origin, meta, env, generated)
                     }
                     (Mutability::Const, Mutability::Mutable) => {
-                        self.check_subtype(env, right.tid, left.tid, origin, meta, generated)?;
-                        let tid = self
-                            .normalize_ty(env, right.tid, meta)
-                            .map_err(|kind| InferenceError {
-                                kind,
-                                origin: origin.clone(),
-                                meta: meta.clone(),
-                            })?
-                            .1;
-                        Ok(self.pointer(tid, Mutability::Mutable))
+                        self.meet_mut_const_ptr(right.tid, left.tid, origin, meta, env, generated)
                     }
                     (Mutability::Const, Mutability::Const) => {
-                        let tid =
-                            self.meet_ty_ty(env, left.tid, right.tid, origin, meta, generated)?;
-                        Ok(self.pointer(tid, Mutability::Const))
+                        let Some(tid) =
+                            self.meet_ty_ty(env, left.tid, right.tid, origin, meta, generated)?
+                        else {
+                            return Ok(None);
+                        };
+                        Ok(Some(self.pointer(tid, Mutability::Const)))
                     }
                 }
             }
@@ -3893,11 +3918,15 @@ where
                     left_tid, right_tid, origin, meta,
                 ))
             }
-            (Type::Variant(left), Type::Variant(right))
-                if left.eid == right.eid && left.variant == right.variant =>
-            {
+            (Type::Variant(left), Type::Variant(right)) if left.variant == right.variant => {
+                if left.eid != right.eid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
+
                 let variances = self.get_enum_def(left.eid).variances.clone();
-                let args = self.meet_args(
+                let Some(args) = self.meet_args(
                     env,
                     &variances,
                     &left.args,
@@ -3905,36 +3934,63 @@ where
                     origin,
                     meta,
                     generated,
-                )?;
-                Ok(self.intern(Type::Variant(VariantType {
+                )?
+                else {
+                    return Ok(None);
+                };
+                Ok(Some(self.intern(Type::Variant(VariantType {
                     eid: left.eid,
                     args,
                     variant: left.variant,
-                })))
+                }))))
             }
-            (Type::Variant(v), Type::Enum(e)) if v.eid == e.eid => {
+            (Type::Variant(v), Type::Enum(e)) => {
+                if v.eid != e.eid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
+
                 let variances = self.get_enum_def(e.eid).variances.clone();
-                let args =
-                    self.meet_args(env, &variances, &e.args, &v.args, origin, meta, generated)?;
-                Ok(self.intern(Type::Variant(VariantType {
+                let Some(args) =
+                    self.meet_args(env, &variances, &e.args, &v.args, origin, meta, generated)?
+                else {
+                    return Ok(None);
+                };
+                Ok(Some(self.intern(Type::Variant(VariantType {
                     eid: v.eid,
                     args,
                     variant: v.variant,
-                })))
+                }))))
             }
-            (Type::Enum(e), Type::Variant(v)) if v.eid == e.eid => {
+            (Type::Enum(e), Type::Variant(v)) => {
+                if e.eid != v.eid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
+
                 let variances = self.get_enum_def(e.eid).variances.clone();
-                let args =
-                    self.meet_args(env, &variances, &e.args, &v.args, origin, meta, generated)?;
-                Ok(self.intern(Type::Variant(VariantType {
+                let Some(args) =
+                    self.meet_args(env, &variances, &e.args, &v.args, origin, meta, generated)?
+                else {
+                    return Ok(None);
+                };
+                Ok(Some(self.intern(Type::Variant(VariantType {
                     eid: v.eid,
                     args,
                     variant: v.variant,
-                })))
+                }))))
             }
-            (Type::Enum(left), Type::Enum(right)) if left.eid == right.eid => {
+            (Type::Enum(left), Type::Enum(right)) => {
+                if left.eid != right.eid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
+
                 let variances = self.get_enum_def(left.eid).variances.clone();
-                let args = self.meet_args(
+                let Some(args) = self.meet_args(
                     env,
                     &variances,
                     &left.args,
@@ -3942,15 +3998,24 @@ where
                     origin,
                     meta,
                     generated,
-                )?;
-                Ok(self.intern(Type::Enum(EnumType {
+                )?
+                else {
+                    return Ok(None);
+                };
+                Ok(Some(self.intern(Type::Enum(EnumType {
                     eid: left.eid,
                     args,
-                })))
+                }))))
             }
-            (Type::Struct(left), Type::Struct(right)) if left.sid == right.sid => {
+            (Type::Struct(left), Type::Struct(right)) => {
+                if left.sid != right.sid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
+
                 let variances = self.get_struct_def(left.sid).variances.clone();
-                let args = self.meet_args(
+                let Some(args) = self.meet_args(
                     env,
                     &variances,
                     &left.args,
@@ -3958,27 +4023,39 @@ where
                     origin,
                     meta,
                     generated,
-                )?;
-                Ok(self.intern(Type::Struct(StructType {
+                )?
+                else {
+                    return Ok(None);
+                };
+                Ok(Some(self.intern(Type::Struct(StructType {
                     sid: left.sid,
                     args,
-                })))
+                }))))
+            }
+            (Type::Tuple(left), Type::Tuple(right)) if left.len() == right.len() => {
+                let mut tids = Vec::with_capacity(left.len());
+
+                for (left, right) in left.into_iter().zip(right) {
+                    let Some(tid) = self.meet_ty_ty(env, left, right, origin, meta, generated)?
+                    else {
+                        return Ok(None);
+                    };
+
+                    tids.push(tid);
+                }
+
+                Ok(Some(self.tuple(tids)))
             }
             (_, _) => {
-                self.unify_ty_ty(env, left_tid, right_tid, meta, generated)
-                    .map_err(|kind| InferenceError {
-                        kind,
-                        origin: origin.clone(),
-                        meta: meta.clone(),
-                    })?;
-                Ok(self
-                    .normalize_ty(env, left_tid, meta)
-                    .map_err(|kind| InferenceError {
-                        kind,
-                        origin: origin.clone(),
-                        meta: meta.clone(),
-                    })?
-                    .1)
+                if self.contains_unresolved_types(left_tid)
+                    || self.contains_unresolved_types(right_tid)
+                {
+                    Ok(None)
+                } else {
+                    Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ))
+                }
             }
         }
     }
@@ -4005,25 +4082,9 @@ where
                 Variance::Covariant => {
                     self.join_ty_ty(env, *left, *right, origin, meta, generated)?
                 }
-                Variance::Invariant => {
-                    self.unify_ty_ty(env, *left, *right, meta, generated)
-                        .map_err(|kind| InferenceError {
-                            kind,
-                            origin: origin.clone(),
-                            meta: meta.clone(),
-                        })?;
-                    Some(
-                        self.normalize_ty(env, *left, meta)
-                            .map_err(|kind| InferenceError {
-                                kind,
-                                origin: origin.clone(),
-                                meta: meta.clone(),
-                            })?
-                            .1,
-                    )
-                }
+                Variance::Invariant => self.require_equal_types(*left, *right, origin, meta)?,
                 Variance::Contravariant => {
-                    Some(self.meet_ty_ty(env, *left, *right, origin, meta, generated)?)
+                    self.meet_ty_ty(env, *left, *right, origin, meta, generated)?
                 }
             };
 
@@ -4032,6 +4093,49 @@ where
             args.push(tid)
         }
         Ok(Some(args))
+    }
+
+    /// Returns whether a normalized type contains unresolved
+    /// inference variables or associated type projections.
+    fn contains_unresolved_types(&self, tid: TypeId) -> bool {
+        match self.get(tid).expect("TypeId should be resolvable") {
+            Type::TypeVar(_) | Type::Projection(_) => true,
+
+            Type::Builtin(_) | Type::RigidTypeVar(_) | Type::Extern(_) => false,
+
+            Type::Pointer(ptr) => self.contains_unresolved_types(ptr.tid),
+
+            Type::Type(inner) => self.contains_unresolved_types(*inner),
+
+            Type::Struct(s) => s
+                .args
+                .iter()
+                .any(|tid| self.contains_unresolved_types(*tid)),
+
+            Type::Enum(e) => e
+                .args
+                .iter()
+                .any(|tid| self.contains_unresolved_types(*tid)),
+
+            Type::Variant(v) => v
+                .args
+                .iter()
+                .any(|tid| self.contains_unresolved_types(*tid)),
+
+            Type::Tuple(tids) => tids.iter().any(|tid| self.contains_unresolved_types(*tid)),
+
+            Type::Function(f) => {
+                f.input
+                    .iter()
+                    .any(|tid| self.contains_unresolved_types(*tid))
+                    || match &f.output {
+                        StackState::Unreachable => false,
+                        StackState::Reachable(output) => output
+                            .iter()
+                            .any(|tid| self.contains_unresolved_types(*tid)),
+                    }
+            }
+        }
     }
 
     pub fn join_ty_ty(
@@ -4067,39 +4171,30 @@ where
             // Cannot currently determine the join.
             (Type::Projection(_), _) | (_, Type::Projection(_)) => Ok(None),
             (Type::Pointer(left), Type::Pointer(right)) => {
-                let left_normal = self
-                    .normalize_ty(env, left.tid, meta)
-                    .map_err(|kind| InferenceError {
-                        kind,
-                        origin: origin.clone(),
-                        meta: meta.clone(),
-                    })?
-                    .1;
-                let right_normal = self
-                    .normalize_ty(env, right.tid, meta)
-                    .map_err(|kind| InferenceError {
-                        kind,
-                        origin: origin.clone(),
-                        meta: meta.clone(),
-                    })?
-                    .1;
-
                 if left.mutability == Mutability::Mutable && right.mutability == Mutability::Mutable
                 {
-                    if left_normal == right_normal {
-                        Ok(Some(self.pointer(left_normal, Mutability::Mutable)))
-                    } else {
-                        todo!()
+                    if left.tid == right.tid {
+                        return Ok(Some(self.pointer(left.tid, Mutability::Mutable)));
                     }
-                } else {
-                    Ok(self
-                        .join_ty_ty(env, left.tid, right.tid, origin, meta, generated)?
-                        .map(|tid| self.pointer(tid, Mutability::Const)))
+
+                    if self.contains_unresolved_types(left.tid)
+                        || self.contains_unresolved_types(right.tid)
+                    {
+                        return Ok(None);
+                    }
                 }
+
+                Ok(self
+                    .join_ty_ty(env, left.tid, right.tid, origin, meta, generated)?
+                    .map(|tid| self.pointer(tid, Mutability::Const)))
             }
-            (Type::Variant(left), Type::Variant(right))
-                if left.eid == right.eid && left.variant != right.variant =>
-            {
+            (Type::Variant(left), Type::Variant(right)) if left.variant != right.variant => {
+                if left.eid != right.eid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
+
                 //  todo!("Handle variant specific Variances")
                 let variances = self.get_enum_def(left.eid).variances.clone();
                 let Some(args) = self.join_args(
@@ -4119,9 +4214,12 @@ where
                     args,
                 }))))
             }
-            (Type::Variant(left), Type::Variant(right))
-                if left.eid == right.eid && left.variant == right.variant =>
-            {
+            (Type::Variant(left), Type::Variant(right)) if left.variant == right.variant => {
+                if left.eid != right.eid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
                 let variances = self.get_enum_def(left.eid).variances.clone();
                 let Some(args) = self.join_args(
                     env,
@@ -4141,7 +4239,12 @@ where
                     variant: left.variant,
                 }))))
             }
-            (Type::Variant(v), Type::Enum(e)) if v.eid == e.eid => {
+            (Type::Variant(v), Type::Enum(e)) => {
+                if v.eid != e.eid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
                 let variances = self.get_enum_def(e.eid).variances.clone();
                 let Some(args) =
                     self.join_args(env, &variances, &v.args, &e.args, origin, meta, generated)?
@@ -4150,7 +4253,12 @@ where
                 };
                 Ok(Some(self.intern(Type::Enum(EnumType { eid: v.eid, args }))))
             }
-            (Type::Enum(e), Type::Variant(v)) if v.eid == e.eid => {
+            (Type::Enum(e), Type::Variant(v)) => {
+                if e.eid != v.eid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
                 let variances = self.get_enum_def(e.eid).variances.clone();
                 let Some(args) =
                     self.join_args(env, &variances, &e.args, &v.args, origin, meta, generated)?
@@ -4159,7 +4267,13 @@ where
                 };
                 Ok(Some(self.intern(Type::Enum(EnumType { eid: v.eid, args }))))
             }
-            (Type::Enum(left), Type::Enum(right)) if left.eid == right.eid => {
+            (Type::Enum(left), Type::Enum(right)) => {
+                if left.eid != right.eid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
+
                 let variances = self.get_enum_def(left.eid).variances.clone();
                 let Some(args) = self.join_args(
                     env,
@@ -4178,7 +4292,13 @@ where
                     args,
                 }))))
             }
-            (Type::Struct(left), Type::Struct(right)) if left.sid == right.sid => {
+            (Type::Struct(left), Type::Struct(right)) => {
+                if left.sid != right.sid {
+                    return Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ));
+                }
+
                 let variances = self.get_struct_def(left.sid).variances.clone();
                 let Some(args) = self.join_args(
                     env,
@@ -4197,7 +4317,7 @@ where
                     args,
                 }))))
             }
-            (Type::Tuple(left), Type::Tuple(right)) if left.len() == right.len() => {
+            (Type::Tuple(left), Type::Tuple(right)) => {
                 if left.len() != right.len() {
                     return Err(InferenceError::types_incompatible(
                         left_tid, right_tid, origin, meta,
@@ -4218,26 +4338,19 @@ where
                     self.tuple(tids.into_iter().map(|tid| tid.unwrap()).collect()),
                 ))
             }
+            (Type::Type(_), Type::Type(_)) => {
+                self.require_equal_types(left_tid, right_tid, origin, meta)
+            }
             (_, _) => {
-                todo!(
-                    "{meta:?} join {} and {}",
-                    self.fmt(left_tid),
-                    self.fmt(right_tid)
-                );
-                // self.unify_ty_ty(env, left_tid, right_tid, meta, generated)
-                //     .map_err(|kind| InferenceError {
-                //         kind,
-                //         origin: origin.clone(),
-                //         meta: meta.clone(),
-                //     })?;
-                // Ok(Some(self
-                //     .normalize_ty(env, left_tid, meta)
-                //     .map_err(|kind| InferenceError {
-                //         kind,
-                //         origin: origin.clone(),
-                //         meta: meta.clone(),
-                //     })?
-                //     .1))
+                if self.contains_unresolved_types(left_tid)
+                    || self.contains_unresolved_types(right_tid)
+                {
+                    Ok(None)
+                } else {
+                    Err(InferenceError::types_incompatible(
+                        left_tid, right_tid, origin, meta,
+                    ))
+                }
             }
         }
     }
@@ -4362,16 +4475,14 @@ where
 
                 Ok(InferenceStatus::Solved)
             }
-            ConstraintType::Join { output, inputs } => {
-                self.check_join(
-                    env,
-                    *output,
-                    inputs,
-                    &constraint.origin,
-                    &constraint.meta,
-                    generated,
-                )
-            }
+            ConstraintType::Join { output, inputs } => self.check_join(
+                env,
+                *output,
+                inputs,
+                &constraint.origin,
+                &constraint.meta,
+                generated,
+            ),
             ConstraintType::Predicate(pred) => {
                 self.check_predicate(env, pred, &constraint.origin, &constraint.meta)
             }

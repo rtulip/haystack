@@ -73,6 +73,11 @@ pub struct InferenceInfo<'src, M: Debug + Clone + PartialEq + Eq> {
     pub constraints: Vec<Constraint<M>>,
 }
 
+enum StackJoinKind {
+    Branching,
+    WhileHeader,
+}
+
 /// Typestore
 ///
 /// This is a container that's responsible for mapping a TypeId into a type. This will mean that types
@@ -2038,6 +2043,7 @@ where
         env: &Environment,
         constraints: &mut Vec<Constraint<M>>,
         meta: &M,
+        origin: StackJoinKind,
     ) -> Result<StackState, InferenceError<M>> {
         let reachable: Vec<_> = stacks
             .iter()
@@ -2065,9 +2071,19 @@ where
 
             return Err(InferenceError {
                 kind: InferenceErrorKind::JoinArity,
-                origin: ConstraintOrigin::Branching {
-                    fresh_stack,
-                    stacks: stacks.to_vec(),
+                origin: match origin {
+                    StackJoinKind::Branching => ConstraintOrigin::Branching {
+                        fresh_stack,
+                        stacks: stacks.to_vec(),
+                    },
+                    StackJoinKind::WhileHeader => {
+                        assert!(stacks.len() == 3);
+                        ConstraintOrigin::WhileHeader {
+                            before: stacks[0].clone(),
+                            header: stacks[1].clone(),
+                            body: stacks[2].clone(),
+                        }
+                    },
                 },
                 meta: meta.clone(),
             });
@@ -2082,9 +2098,19 @@ where
 
         let output = StackState::Reachable(fresh_stack.clone());
 
-        let origin = ConstraintOrigin::Branching {
-            fresh_stack: output.reachable().clone(),
-            stacks: stacks.to_vec(),
+        let origin = match origin {
+            StackJoinKind::Branching => ConstraintOrigin::Branching {
+                fresh_stack: output.reachable().clone(),
+                stacks: stacks.to_vec(),
+            },
+            StackJoinKind::WhileHeader => {
+                assert!(stacks.len() == 3);
+                ConstraintOrigin::WhileHeader {
+                    before: stacks[0].clone(),
+                    header: stacks[1].clone(),
+                    body: stacks[2].clone(),
+                }
+            },
         };
 
         for (i, tid) in fresh_stack.into_iter().enumerate() {
@@ -2606,7 +2632,13 @@ where
                     todo!("Error: Empty match")
                 }
 
-                let fresh_stack = self.join_stacks(&stacks, env, &mut constraints, &expr.meta)?;
+                let fresh_stack = self.join_stacks(
+                    &stacks,
+                    env,
+                    &mut constraints,
+                    &expr.meta,
+                    StackJoinKind::Branching,
+                )?;
                 let expr_tid = self.function(FunctionType {
                     input,
                     output: fresh_stack.clone(),
@@ -2626,7 +2658,7 @@ where
                 let mut cond = vec![];
 
                 // Introduce fresh loop header variables.
-                let header = StackState::Reachable(
+                let header_stack = StackState::Reachable(
                     stack_before
                         .reachable()
                         .iter()
@@ -2639,7 +2671,7 @@ where
 
                 // Infer the condition against the header,
                 // rather than the initial input.
-                *stack = header.clone();
+                *stack = header_stack.clone();
 
                 {
                     let mut env = env.clone();
@@ -2658,14 +2690,18 @@ where
                 if !stack.is_reachable() {
                     // The condition executes only once.
                     // Constrain the header using the initial input.
-                    for (header, input) in header
+                    for (header, input) in header_stack
                         .reachable()
                         .iter()
                         .zip(stack_before.reachable().iter())
                     {
                         constraints.push(Constraint::new(
                             ConstraintType::Equal(*header, *input),
-                            ConstraintOrigin::WhileHeader,
+                            ConstraintOrigin::WhileHeader {
+                                before: stack_before.clone(),
+                                header: header_stack.clone(),
+                                body: stack.clone(),
+                            },
                             &expr.meta,
                         ));
                     }
@@ -2707,14 +2743,19 @@ where
                     env,
                     &mut constraints,
                     &expr.meta,
+                    StackJoinKind::WhileHeader,
                 )?;
 
                 if let StackState::Reachable(fresh_stack) = &fresh_stack {
                     // The header must be the LUB, NOT the original input.
-                    for (header, joined) in header.reachable().iter().zip(fresh_stack.iter()) {
+                    for (header, joined) in header_stack.reachable().iter().zip(fresh_stack.iter()) {
                         constraints.push(Constraint::new(
                             ConstraintType::Equal(*header, *joined),
-                            ConstraintOrigin::WhileHeader,
+                            ConstraintOrigin::WhileHeader {
+                                before: stack_before.clone(),
+                                header: header_stack.clone(),
+                                body: stack.clone(),
+                            },
                             &expr.meta,
                         ));
                     }
@@ -2775,6 +2816,7 @@ where
                     env,
                     &mut constraints,
                     &expr.meta,
+                    StackJoinKind::Branching,
                 )?;
 
                 let expr_tid = self.function(FunctionType {

@@ -73,7 +73,11 @@ pub enum ConstraintOrigin {
     NamedMemberAccess(TypeId),
     WhileCondition,
     PlaceProjection,
-    WhileHeader,
+    WhileHeader { 
+        before: StackState,
+        header: StackState,
+        body: StackState,
+    },
     CallExpr,
 }
 

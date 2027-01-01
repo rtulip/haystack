@@ -1348,11 +1348,18 @@ impl<'src> TypeCheck<'src> {
                 e
             }
             (
-                ConstraintOrigin::WhileHeader,
+                ConstraintOrigin::WhileHeader { ..  },
                 InferenceErrorKind::TypesIncompatible { expected, found },
             ) => HayError::new("Loop body constrains loop header", e.meta.loc.clone())
                 .with_hint(format!("Header requires: {}", self.format_tid(expected)))
                 .with_hint(format!("Constrained To : {}", self.format_tid(found))),
+            (ConstraintOrigin::WhileHeader { before, header, body }, InferenceErrorKind::JoinArity) => {
+                HayError::new("Loop stacks must be compatible", e.meta.loc.clone())
+                .with_hint("Stacks have different arity.")
+                .with_hint(format!("Initial Stack:   {}", self.format_stack_state(&before, '[', ']')))
+                .with_hint(format!("Condition Stack: {}", self.format_stack_state(&header, '[', ']')))
+                .with_hint(format!("Loop Body Stack: {}", self.format_stack_state(&body, '[', ']')))
+            },
             (origin, kind) => todo!("Generate Error message for {origin:?}, {kind:?}"),
         }
     }
@@ -3370,14 +3377,12 @@ mod tests {
     }
 
     fn assert_not_enough_args(err: InferenceError<()>, expected_len: usize, found_len: usize) {
-
         let InferenceErrorKind::NotEnoughArgs { expected, stack } = err.kind else {
             panic!("Expected NotEnoughArgs")
         };
 
         assert_eq!(expected.len(), expected_len);
         assert_eq!(stack.len(), found_len);
-
     }
 
     #[test]
@@ -3413,7 +3418,13 @@ mod tests {
             ),
         );
 
-        assert_not_enough_args(test_not_enough_args.type_check(&mut typestore, &env, &LOOKUP).unwrap_err(), 1, 0);
+        assert_not_enough_args(
+            test_not_enough_args
+                .type_check(&mut typestore, &env, &LOOKUP)
+                .unwrap_err(),
+            1,
+            0,
+        );
 
         let test_bad_args = Function::new(
             [],
@@ -3431,8 +3442,14 @@ mod tests {
         );
 
         assert_eq!(
-            test_bad_args.type_check(&mut typestore, &env, &LOOKUP).unwrap_err().kind,
-            InferenceErrorKind::TypesIncompatible { expected: u8_tid, found: bool_tid }
+            test_bad_args
+                .type_check(&mut typestore, &env, &LOOKUP)
+                .unwrap_err()
+                .kind,
+            InferenceErrorKind::TypesIncompatible {
+                expected: u8_tid,
+                found: bool_tid
+            }
         );
     }
 
@@ -4254,7 +4271,10 @@ mod tests {
 
         let u8_tid = typestore.intern(Type::u8());
         assert_eq!(
-            bad_pack.type_check(&mut typestore, &env, &LOOKUP).unwrap_err().kind,
+            bad_pack
+                .type_check(&mut typestore, &env, &LOOKUP)
+                .unwrap_err()
+                .kind,
             InferenceErrorKind::TypesIncompatible {
                 expected: bool_tid,
                 found: u8_tid,

@@ -4430,7 +4430,7 @@ where
             .map(|tid| {
                 self.normalize_ty(env, *tid, meta)
                     .map(|(_, tid)| tid)
-                    .map_err(&wrap_error)
+                    .map_err(wrap_error)
             })
             .collect::<Result<Vec<_>, _>>()?;
 
@@ -4495,11 +4495,11 @@ where
 
                 let (sub, sub_tid) = self
                     .normalize_ty(env, *subty, &constraint.meta)
-                    .map_err(&wrap_error)?;
+                    .map_err(wrap_error)?;
 
                 let (sup, sup_tid) = self
                     .normalize_ty(env, *superty, &constraint.meta)
-                    .map_err(&wrap_error)?;
+                    .map_err(wrap_error)?;
 
                 if sub_tid == sup_tid {
                     return Ok(InferenceStatus::Solved);

@@ -1224,8 +1224,7 @@ where
             lower: HashMap::new(),
             upper: HashMap::new(),
         });
-        let var = self.lookup.new_key();
-        var
+        self.lookup.new_key()
     }
 
     /// Create a unique TypeVar to subsitute one that shouldn't be used.
@@ -2154,9 +2153,9 @@ where
                     StackJoinKind::WhileHeader => {
                         assert!(stacks.len() == 3);
                         ConstraintOrigin::WhileHeader {
-                            before: stacks[0].clone(),
-                            header: stacks[1].clone(),
-                            body: stacks[2].clone(),
+                            before: Box::new(stacks[0].clone()),
+                            header: Box::new(stacks[1].clone()),
+                            body: Box::new(stacks[2].clone()),
                         }
                     }
                 },
@@ -2181,9 +2180,9 @@ where
             StackJoinKind::WhileHeader => {
                 assert!(stacks.len() == 3);
                 ConstraintOrigin::WhileHeader {
-                    before: stacks[0].clone(),
-                    header: stacks[1].clone(),
-                    body: stacks[2].clone(),
+                    before: Box::new(stacks[0].clone()),
+                    header: Box::new(stacks[1].clone()),
+                    body: Box::new(stacks[2].clone()),
                 }
             }
         };
@@ -2234,7 +2233,7 @@ where
                         continue;
                     }
 
-                    pending.extend(self.bounds[var.0].lower.iter().map(|(tid, _)| tid).copied());
+                    pending.extend(self.bounds[var.0].lower.keys().copied());
                 }
 
                 _ => {}
@@ -2773,9 +2772,9 @@ where
                         constraints.push(Constraint::new(
                             ConstraintType::Equal(*header, *input),
                             ConstraintOrigin::WhileHeader {
-                                before: stack_before.clone(),
-                                header: header_stack.clone(),
-                                body: stack.clone(),
+                                before: Box::new(stack_before.clone()),
+                                header: Box::new(header_stack.clone()),
+                                body: Box::new(stack.clone()),
                             },
                             &expr.meta,
                         ));
@@ -2828,9 +2827,9 @@ where
                         constraints.push(Constraint::new(
                             ConstraintType::Equal(*header, *joined),
                             ConstraintOrigin::WhileHeader {
-                                before: stack_before.clone(),
-                                header: header_stack.clone(),
-                                body: stack.clone(),
+                                before: Box::new(stack_before.clone()),
+                                header: Box::new(header_stack.clone()),
+                                body: Box::new(stack.clone()),
                             },
                             &expr.meta,
                         ));
@@ -3899,8 +3898,7 @@ where
         &mut self,
         env: &Environment,
         variances: &[Variance],
-        left: &[TypeId],
-        right: &[TypeId],
+        lr: (&[TypeId], &[TypeId]),
         origin: &ConstraintOrigin,
         meta: &M,
         generated: &mut Vec<Constraint<M>>,
@@ -3908,11 +3906,11 @@ where
     where
         M: Debug + Clone + PartialEq + Eq,
     {
-        assert!(variances.len() == left.len());
-        assert!(variances.len() == right.len());
+        assert!(variances.len() == lr.0.len());
+        assert!(variances.len() == lr.1.len());
 
         let mut args = vec![];
-        for ((variance, left), right) in variances.iter().zip(left).zip(right) {
+        for ((variance, left), right) in variances.iter().zip(lr.0).zip(lr.1) {
             let tid = match variance {
                 Variance::Covariant => {
                     let Some(tid) = self.meet_ty_ty(env, *left, *right, origin, meta, generated)?
@@ -4015,8 +4013,7 @@ where
                 let Some(args) = self.meet_args(
                     env,
                     &variances,
-                    &left.args,
-                    &right.args,
+                    (&left.args, &right.args),
                     origin,
                     meta,
                     generated,
@@ -4037,7 +4034,7 @@ where
 
                 let variances = self.get_enum_def(e.eid).variances.clone();
                 let Some(args) =
-                    self.meet_args(env, &variances, &e.args, &v.args, origin, meta, generated)?
+                    self.meet_args(env, &variances, (&e.args, &v.args), origin, meta, generated)?
                 else {
                     return Ok(None);
                 };
@@ -4054,7 +4051,7 @@ where
 
                 let variances = self.get_enum_def(e.eid).variances.clone();
                 let Some(args) =
-                    self.meet_args(env, &variances, &e.args, &v.args, origin, meta, generated)?
+                    self.meet_args(env, &variances, (&e.args, &v.args), origin, meta, generated)?
                 else {
                     return Ok(None);
                 };
@@ -4073,8 +4070,7 @@ where
                 let Some(args) = self.meet_args(
                     env,
                     &variances,
-                    &left.args,
-                    &right.args,
+                    (&left.args, &right.args),
                     origin,
                     meta,
                     generated,
@@ -4096,8 +4092,7 @@ where
                 let Some(args) = self.meet_args(
                     env,
                     &variances,
-                    &left.args,
-                    &right.args,
+                    (&left.args, &right.args),
                     origin,
                     meta,
                     generated,
@@ -4140,8 +4135,7 @@ where
         &mut self,
         env: &Environment,
         variances: &[Variance],
-        left: &[TypeId],
-        right: &[TypeId],
+        lr: (&[TypeId], &[TypeId]),
         origin: &ConstraintOrigin,
         meta: &M,
         generated: &mut Vec<Constraint<M>>,
@@ -4149,11 +4143,11 @@ where
     where
         M: Debug + Clone + PartialEq + Eq,
     {
-        assert!(variances.len() == left.len());
-        assert!(variances.len() == right.len());
+        assert!(variances.len() == lr.0.len());
+        assert!(variances.len() == lr.1.len());
 
         let mut args = vec![];
-        for ((variance, left), right) in variances.iter().zip(left).zip(right) {
+        for ((variance, left), right) in variances.iter().zip(lr.0).zip(lr.1) {
             let tid = match variance {
                 Variance::Covariant => {
                     self.join_ty_ty(env, *left, *right, origin, meta, generated)?
@@ -4274,8 +4268,7 @@ where
                 let Some(args) = self.join_args(
                     env,
                     &variances,
-                    &left.args,
-                    &right.args,
+                    (&left.args, &right.args),
                     origin,
                     meta,
                     generated,
@@ -4296,8 +4289,7 @@ where
                 let Some(args) = self.join_args(
                     env,
                     &variances,
-                    &left.args,
-                    &right.args,
+                    (&left.args, &right.args),
                     origin,
                     meta,
                     generated,
@@ -4317,7 +4309,7 @@ where
                 }
                 let variances = self.get_enum_def(e.eid).variances.clone();
                 let Some(args) =
-                    self.join_args(env, &variances, &v.args, &e.args, origin, meta, generated)?
+                    self.join_args(env, &variances, (&v.args, &e.args), origin, meta, generated)?
                 else {
                     return Ok(None);
                 };
@@ -4329,7 +4321,7 @@ where
                 }
                 let variances = self.get_enum_def(e.eid).variances.clone();
                 let Some(args) =
-                    self.join_args(env, &variances, &e.args, &v.args, origin, meta, generated)?
+                    self.join_args(env, &variances, (&e.args, &v.args), origin, meta, generated)?
                 else {
                     return Ok(None);
                 };
@@ -4344,8 +4336,7 @@ where
                 let Some(args) = self.join_args(
                     env,
                     &variances,
-                    &left.args,
-                    &right.args,
+                    (&left.args, &right.args),
                     origin,
                     meta,
                     generated,
@@ -4367,8 +4358,7 @@ where
                 let Some(args) = self.join_args(
                     env,
                     &variances,
-                    &left.args,
-                    &right.args,
+                    (&left.args, &right.args),
                     origin,
                     meta,
                     generated,
@@ -4862,7 +4852,7 @@ where
     {
         for tyvar in (start..self.bounds.len())
             .into_iter()
-            .map(|idx| TypeVar(idx))
+            .map(TypeVar)
             .collect::<Vec<_>>()
         {
             let tid = self.intern(Type::TypeVar(tyvar));

@@ -49,12 +49,11 @@ where
         format!("haystack_enum_{}_{}", eid.0, tid.0)
     }
 
-    #[track_caller]
     fn format_enum_tag(&self, eid: EnumId, tid: TypeId, tag: usize) -> String {
-        let tid = *self.representations.get(&tid).expect(&format!(
-            "Each type id should have a cannonical representation: {}",
-            std::panic::Location::caller()
-        ));
+        let tid = *self
+            .representations
+            .get(&tid)
+            .expect("Each type id should have a cannonical representation");
         format!("{}_variant_{tag}", self.format_enum_id(eid, tid))
     }
 

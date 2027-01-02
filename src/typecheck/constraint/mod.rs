@@ -74,9 +74,9 @@ pub enum ConstraintOrigin {
     WhileCondition,
     PlaceProjection,
     WhileHeader {
-        before: StackState,
-        header: StackState,
-        body: StackState,
+        before: Box<StackState>,
+        header: Box<StackState>,
+        body: Box<StackState>,
     },
     CallExpr,
 }

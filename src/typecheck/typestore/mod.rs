@@ -4423,7 +4423,7 @@ where
             meta: meta.clone(),
         };
 
-        let (_, output) = self.normalize_ty(env, output, meta).map_err(&wrap_error)?;
+        let (_, output) = self.normalize_ty(env, output, meta).map_err(wrap_error)?;
 
         let input = input
             .iter()

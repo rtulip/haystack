@@ -1,5 +1,5 @@
-Error: [tests/typecheck/loop_header.hay:3:5] Error: Branches must produce similar stacks.
-    [Note]: Stack arity doesn't match
-    [Note]: Branch 1: []
-    [Note]: Branch 2: [bool]
-    [Note]: Branch 3: []
+Error: [tests/typecheck/loop_header.hay:3:5] Error: Loop stacks must be compatible
+    [Note]: Stacks have different arity.
+    [Note]: Initial Stack:   []
+    [Note]: Condition Stack: [bool]
+    [Note]: Loop Body Stack: []

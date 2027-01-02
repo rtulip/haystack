@@ -110,6 +110,8 @@ where
             meta: meta.clone(),
         }
     }
+
+    #[cfg(test)]
     pub fn types_incompatible(
         expected: TypeId,
         found: TypeId,

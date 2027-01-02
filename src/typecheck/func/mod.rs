@@ -70,6 +70,19 @@ where
             let mut vars: Vec<_> = type_checked_expr.unbound.into_iter().collect();
             vars.sort();
 
+            for var in &vars {
+                let root = typestore.lookup.find_key(*var);
+
+                eprintln!("Unresolved variable: {var:?}");
+                eprintln!("Representative: {root:?}");
+                eprintln!("Solution: {:?}", typestore.lookup.get(root));
+                eprintln!(
+                    "Bounds: Lower: {} Upper {}",
+                    typestore.fmt_many(typestore.bounds[root.0].lower.keys()),
+                    typestore.fmt_many(typestore.bounds[root.0].upper.keys())
+                );
+            }
+
             return Err(InferenceError::unbound_var(
                 vars[0],
                 &ConstraintOrigin::UnboundVarInBody,

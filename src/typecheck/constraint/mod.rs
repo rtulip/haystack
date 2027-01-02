@@ -73,7 +73,12 @@ pub enum ConstraintOrigin {
     NamedMemberAccess(TypeId),
     WhileCondition,
     PlaceProjection,
-    WhileHeader,
+    WhileHeader {
+        before: Box<StackState>,
+        header: Box<StackState>,
+        body: Box<StackState>,
+    },
+    CallExpr,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,45 +100,6 @@ where
             constraint,
             origin,
             meta: meta.clone(),
-        }
-    }
-
-    pub fn output_subtyping(
-        expected_stack: &Stack,
-        found_stack: &StackState,
-        meta: &M,
-    ) -> Vec<Self> {
-        match found_stack {
-            StackState::Reachable(found_stack) => expected_stack
-                .iter()
-                .rev()
-                .zip(found_stack.iter().rev())
-                .map(|(expected, found)| {
-                    Constraint::new(
-                        ConstraintType::Subtype {
-                            subty: *found,
-                            superty: *expected,
-                        },
-                        ConstraintOrigin::OutputSubtyping {
-                            expected: expected_stack.clone(),
-                            found: found_stack.clone(),
-                        },
-                        meta,
-                    )
-                })
-                .chain([Constraint::new(
-                    ConstraintType::Arity {
-                        expected: expected_stack.clone(),
-                        found: found_stack.clone(),
-                    },
-                    ConstraintOrigin::OutputSubtyping {
-                        expected: expected_stack.clone(),
-                        found: found_stack.clone(),
-                    },
-                    meta,
-                )])
-                .collect(),
-            StackState::Unreachable => vec![],
         }
     }
 }

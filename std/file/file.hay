@@ -6,9 +6,9 @@ struct File {
 fn File.open(Str: s File.Mode: mode) -> [Result<File File.Error>] {
     s->data mode File.Mode.cstr c.fopen as [fp]
     fp __null #&mut.c.file hint == if {
-        s #File.Error::DoesNotExist pack #File.Error hint Err
+        s File.Error::DoesNotExist Result::Err
     } else {
-        fp #File pack Ok
+        fp #File pack Result::Ok
     }
 }
 

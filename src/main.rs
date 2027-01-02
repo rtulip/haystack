@@ -53,15 +53,13 @@ fn main() -> Result<(), HayError> {
     };
 
     let mono_world = world.monomorphize(&mut typestore, &mut env, entry);
-
+    let lower_world = mono_world.lower_representation(&mut typestore);
     let mut s = String::new();
     CCodeGen::generate(
         &mut s,
         &mut typestore,
-        &mono_world.types,
-        &mono_world.functions,
         &extern_info,
-        mono_world.entry,
+        lower_world
     )
     .unwrap();
 

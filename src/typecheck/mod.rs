@@ -2858,6 +2858,29 @@ impl<'src> TypedWorld<'src> {
     }
 }
 
+pub struct LoweredWorld<'src> {
+    pub world: MonomorphizedWorld<'src>,
+    pub representations: HashMap<TypeId, TypeId>,
+}
+
+impl<'src> MonomorphizedWorld<'src> {
+
+    pub fn lower_representation(self, typestore: &mut TypeStore<Token<'src>>) -> LoweredWorld<'src> {
+        let mut representations = HashMap::new();
+
+        for &tid in &self.types {
+            let repr_tid = typestore.representation_tid(tid);
+            representations.insert(tid, repr_tid);
+        }
+
+        LoweredWorld {
+            world: self,
+            representations,
+        }
+    }
+
+}
+
 #[cfg(test)]
 mod tests {
     use std::assert_eq;
@@ -9245,6 +9268,44 @@ mod variance_tests {
                 &mut Vec::new()
             ),
             Ok(Some(option_animal))
+        );
+    }
+
+    #[test]
+    fn variant_representation() {
+        let mut typestore = TypeStore::new();
+
+        let (animal_tid, dog_tid) = animal_def(&mut typestore);
+
+        assert_ne!(animal_tid, dog_tid);
+
+        assert_eq!(
+            typestore.representation_tid(dog_tid),
+            animal_tid,
+        );
+    }
+
+    #[test]
+    fn nested_variant_representation() {
+        let mut typestore = TypeStore::new();
+        let env = Environment::new();
+
+        let (animal_tid, dog_tid) = animal_def(&mut typestore);
+        let co = covariant_struct(&mut typestore);
+
+        let co_dog = typestore
+            .type_instance(&env, co, Some(vec![dog_tid]), &META)
+            .unwrap();
+
+        let co_animal = typestore
+            .type_instance(&env, co, Some(vec![animal_tid]), &META)
+            .unwrap();
+
+        assert_ne!(co_dog, co_animal);
+
+        assert_eq!(
+            typestore.representation_tid(co_dog),
+            co_animal,
         );
     }
 }

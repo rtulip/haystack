@@ -136,6 +136,98 @@ where
         }
     }
 
+    pub fn representation_tid(&mut self, tid: TypeId) -> TypeId {
+        match self.get(tid)
+            .expect("TypeId should be resolvable")
+            .clone()
+        {
+            Type::Builtin(_) | Type::Extern(_) => tid,
+
+            Type::TypeVar(_)
+            | Type::RigidTypeVar(_)
+            | Type::Projection(_) => {
+                unreachable!(
+                    "Unresolved type encountered during representation lowering: {tid:?}"
+                )
+            }
+
+            Type::Function(FunctionType { input, output }) => {
+                let input = input
+                    .into_iter()
+                    .map(|tid| self.representation_tid(tid))
+                    .collect();
+
+                let output = match output {
+                    StackState::Reachable(output) => {
+                        StackState::Reachable(
+                            output
+                                .into_iter()
+                                .map(|tid| self.representation_tid(tid))
+                                .collect(),
+                        )
+                    }
+                    StackState::Unreachable => StackState::Unreachable,
+                };
+
+                self.function(FunctionType { input, output })
+            }
+
+            Type::Pointer(p) => {
+                let tid = self.representation_tid(p.tid);
+                self.pointer(tid, p.mutability)
+            }
+
+            Type::Struct(s) => {
+                let args = s.args
+                    .into_iter()
+                    .map(|tid| self.representation_tid(tid))
+                    .collect();
+
+                self.intern(Type::Struct(StructType {
+                    sid: s.sid,
+                    args,
+                }))
+            }
+
+            Type::Enum(e) => {
+                let args = e.args
+                    .into_iter()
+                    .map(|tid| self.representation_tid(tid))
+                    .collect();
+
+                self.intern(Type::Enum(EnumType {
+                    eid: e.eid,
+                    args,
+                }))
+            }
+
+            Type::Tuple(tids) => {
+                let tids = tids
+                    .into_iter()
+                    .map(|tid| self.representation_tid(tid))
+                    .collect();
+
+                self.intern(Type::Tuple(tids))
+            }
+
+            Type::Variant(v) => {
+                let args = v.args
+                    .into_iter()
+                    .map(|tid| self.representation_tid(tid))
+                    .collect();
+
+                self.intern(Type::Enum(EnumType {
+                    eid: v.eid,
+                    args,
+                }))
+            }
+
+            Type::Type(_) => tid,
+        }
+
+    }
+
+
     pub fn set_str_tid(&mut self, tid: TypeId) {
         assert!(self.str_tid.is_none());
         self.str_tid = Some(tid);

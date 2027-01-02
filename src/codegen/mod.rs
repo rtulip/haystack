@@ -3,16 +3,11 @@ use std::{
 };
 
 use crate::{
-    lex::token::Token,
-    parse::statement::ExternInclude,
-    typecheck::{
-        expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var},
-        types::{
-            typ::{BuiltinType, EnumType, FunctionType, Mutability, StackState, Type},
+    lex::token::Token, parse::statement::ExternInclude, typecheck::{
+        LoweredWorld, ProgramExternInfo, TypedFunction, expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var}, types::{
+            typ::{BuiltinType, FunctionType, Mutability, StackState, Type},
             type_id::{EnumId, StructId, TypeId},
-        },
-        typestore::{MemberAccess, TypeStore},
-        ProgramExternInfo, TypedFunction,
+        }, typestore::{MemberAccess, TypeStore},
     },
 };
 
@@ -33,6 +28,7 @@ where
     w: &'a mut W,
     ident_count: usize,
     type_lookup: HashMap<Var, TypeId>,
+    representations: &'a HashMap<TypeId, TypeId>,
 }
 
 impl<'a, 'src, W> CCodeGen<'a, 'src, W>
@@ -43,19 +39,24 @@ where
         format!("anon_{n}")
     }
 
-    fn format_enum_id(eid: EnumId, tid: TypeId) -> String {
+    fn format_enum_id(&self, eid: EnumId, tid: TypeId) -> String {
+        let tid = *self.representations.get(&tid).unwrap();
         format!("haystack_enum_{}_{}", eid.0, tid.0)
     }
 
-    fn format_enum_tag(eid: EnumId, tid: TypeId, tag: usize) -> String {
-        format!("{}_variant_{tag}", Self::format_enum_id(eid, tid))
+    #[track_caller]
+    fn format_enum_tag(&self, eid: EnumId, tid: TypeId, tag: usize) -> String {
+        let tid = *self.representations.get(&tid).expect(&format!("Each type id should have a cannonical representation: {}", std::panic::Location::caller()));
+        format!("{}_variant_{tag}", self.format_enum_id(eid, tid))
     }
 
-    fn format_struct_id(sid: StructId, tid: TypeId) -> String {
+    fn format_struct_id(&self, sid: StructId, tid: TypeId) -> String {
+        let tid = *self.representations.get(&tid).unwrap();
         format!("haystack_struct_{}_{}", sid.0, tid.0)
     }
 
-    fn format_tuple_id(tid: TypeId) -> String {
+    fn format_tuple_id(&self, tid: TypeId) -> String {
+        let tid = *self.representations.get(&tid).unwrap();
         format!("haystack_tuple_{}", tid.0)
     }
 
@@ -145,13 +146,13 @@ where
             }
             Type::Pointer(_) => (),
             Type::Struct(s) => {
-                writeln!(self.w, "struct {};", Self::format_struct_id(s.sid, *tid))?;
+                writeln!(self.w, "struct {};", self.format_struct_id(s.sid, *tid))?;
             }
             Type::Enum(e) => {
-                writeln!(self.w, "struct {};", Self::format_enum_id(e.eid, *tid))?;
+                writeln!(self.w, "struct {};", self.format_enum_id(e.eid, *tid))?;
             }
             Type::Tuple(_) => {
-                writeln!(self.w, "struct {};", Self::format_tuple_id(*tid))?;
+                writeln!(self.w, "struct {};", self.format_tuple_id(*tid))?;
             }
             Type::Variant(_) => (),
             Type::Type(_) => (),
@@ -305,6 +306,35 @@ where
 
     fn declare_tid(&mut self, tid: TypeId) -> std::fmt::Result {
         writeln!(self.w, "// {}", (*self.typestore).fmt(tid))?;
+        
+        let repr_tid = *self.representations.get(&tid).unwrap();
+        if repr_tid != tid {
+            writeln!(
+                self.w,
+                "typedef {} {};",
+                Self::format_tid(repr_tid),
+                Self::format_tid(tid),
+            )?;
+
+            if matches!(self.typestore.get(tid), Some(Type::Function(_))) {
+                writeln!(
+                    self.w,
+                    "typedef {} {};",
+                    Self::format_function_input(repr_tid),
+                    Self::format_function_input(tid),
+                )?;
+
+                writeln!(
+                    self.w,
+                    "typedef {} {};",
+                    Self::format_function_output(repr_tid),
+                    Self::format_function_output(tid),
+                )?;
+            }
+
+            return Ok(())
+        }
+        
         match self.typestore.get(tid).unwrap().clone() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
             Type::Extern(e_tid) => {
@@ -355,7 +385,7 @@ where
                 writeln!(
                     self.w,
                     "typedef struct {} {{",
-                    Self::format_struct_id(sid, tid)
+                    self.format_struct_id(sid, tid)
                 )?;
                 for (tag, tid) in members.iter().enumerate() {
                     writeln!(self.w, "    {} _{tag};", Self::format_tid(*tid))?;
@@ -369,11 +399,11 @@ where
                 writeln!(
                     self.w,
                     "typedef struct {} {{",
-                    Self::format_enum_id(eid, tid)
+                    self.format_enum_id(eid, tid)
                 )?;
                 writeln!(self.w, "    enum {{")?;
                 for (tag, _) in variants.iter().enumerate() {
-                    writeln!(self.w, "        {},", Self::format_enum_tag(eid, tid, tag))?;
+                    writeln!(self.w, "        {},", self.format_enum_tag(eid, tid, tag))?;
                 }
                 writeln!(self.w, "    }} tag;")?;
                 writeln!(self.w, "    union {{")?;
@@ -386,24 +416,14 @@ where
                 writeln!(self.w, "}} {};", Self::format_tid(tid))?;
             }
             Type::Tuple(inner) => {
-                writeln!(self.w, "typedef struct {} {{", Self::format_tuple_id(tid))?;
+                writeln!(self.w, "typedef struct {} {{", self.format_tuple_id(tid))?;
                 for (tag, tid) in inner.iter().enumerate() {
                     writeln!(self.w, "    {} _{tag};", Self::format_tid(*tid))?;
                 }
                 writeln!(self.w, "}} {};", Self::format_tid(tid))?;
             }
-            Type::Variant(v) => {
-                let parent_tid = self.typestore.intern(Type::Enum(EnumType {
-                    eid: v.eid,
-                    args: v.args,
-                }));
-
-                writeln!(
-                    self.w,
-                    "typedef {} {};",
-                    Self::format_tid(parent_tid),
-                    Self::format_tid(tid),
-                )?;
+            Type::Variant(_) => {
+                unreachable!("Variants should have been erased by lowering");
             }
             Type::Type(_) => {
                 writeln!(
@@ -689,7 +709,7 @@ where
                     "    {}if ({}.tag == {}) {{",
                     if first { "" } else { "else " },
                     Self::format_stack_ident(input),
-                    Self::format_enum_tag(variant.eid, tid, variant.variant)
+                    self.format_enum_tag(variant.eid, tid, variant.variant)
                 )?;
 
                 // The case's stack effect may also consume items below the payload,
@@ -1243,11 +1263,6 @@ where
                     Type::Variant(variant) => {
                         assert!(input.len() <= 1);
 
-                        let parent_tid = self.typestore.intern(Type::Enum(EnumType {
-                            eid: variant.eid,
-                            args: variant.args.clone(),
-                        }));
-
                         let input_tid = input.pop();
                         let ident = self.next_stack_ident();
                         writeln!(
@@ -1259,7 +1274,7 @@ where
                         writeln!(
                             self.w,
                             "        .tag = {},",
-                            Self::format_enum_tag(variant.eid, parent_tid, variant.variant)
+                            self.format_enum_tag(variant.eid, output[0], variant.variant)
                         )?;
                         if input_tid.is_some() {
                             let (_, input_ident) = stack.pop().unwrap();
@@ -1595,7 +1610,15 @@ where
         Ok(())
     }
 
-    fn type_dependencies(typestore: &mut TypeStore<Token<'_>>, tid: TypeId) -> Vec<TypeId> {
+    fn type_dependencies(typestore: &mut TypeStore<Token<'_>>, tid: TypeId, representations: &mut HashMap<TypeId, TypeId>) -> Vec<TypeId> {
+        let repr_tid = *representations
+            .entry(tid)
+            .or_insert_with(|| typestore.representation_tid(tid));
+
+        if repr_tid != tid {
+            return vec![repr_tid];
+        }
+        
         match typestore.get(tid).unwrap() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
             Type::Builtin(_) | Type::Extern(_) => vec![],
@@ -1620,18 +1643,8 @@ where
                 .flatten()
                 .collect(),
             Type::Tuple(tids) => tids.clone(),
-            Type::Variant(v) => {
-                let v = v.clone();
-                let parent_tid = typestore.intern(Type::Enum(EnumType {
-                    eid: v.eid,
-                    args: v.args.clone(),
-                }));
-                typestore
-                    .get_enum_variants(v.eid, v.args.clone())
-                    .into_iter()
-                    .flatten()
-                    .chain([parent_tid])
-                    .collect()
+            Type::Variant(_) => {
+                unreachable!("Variants should have been lowered away")
             }
             Type::Type(tid) => vec![*tid],
             Type::Projection(_) => {
@@ -1646,6 +1659,7 @@ where
         stack: &mut Vec<TypeId>,
         state: &mut HashMap<TypeId, VisitState>,
         tid: TypeId,
+        representations: &mut HashMap<TypeId, TypeId>
     ) -> Result<(), ()> {
         if let Some(s) = state.get(&tid) {
             match s {
@@ -1661,8 +1675,8 @@ where
         state.insert(tid, VisitState::Visiting);
         stack.push(tid);
 
-        for dep in Self::type_dependencies(typestore, tid) {
-            Self::visit_tid(typestore, result, stack, state, dep)?;
+        for dep in Self::type_dependencies(typestore, tid, representations) {
+            Self::visit_tid(typestore, result, stack, state, dep, representations)?;
         }
 
         stack.pop();
@@ -1673,13 +1687,13 @@ where
         Ok(())
     }
 
-    fn order_types(typestore: &mut TypeStore<Token<'_>>, types: &[TypeId]) -> Vec<TypeId> {
+    fn order_types(typestore: &mut TypeStore<Token<'_>>, types: &[TypeId], representations: &mut HashMap<TypeId, TypeId>) -> Vec<TypeId> {
         let mut result = vec![];
 
         let mut stack = vec![];
         let mut visited = HashMap::new();
         for tid in types {
-            Self::visit_tid(typestore, &mut result, &mut stack, &mut visited, *tid).unwrap();
+            Self::visit_tid(typestore, &mut result, &mut stack, &mut visited, *tid, representations).unwrap();
         }
 
         result
@@ -1712,16 +1726,14 @@ where
     pub fn generate(
         w: &'a mut W,
         typestore: &'a mut TypeStore<Token<'src>>,
-        types: &'a [TypeId],
-        fns: &'a [(Var, TypedFunction<'src>)],
         externs: &'a ProgramExternInfo<'src>,
-        entry: (Var, TypeId),
+        mut world: LoweredWorld<'src>,
     ) -> std::fmt::Result {
-        let types = Self::order_types(typestore, types);
+        let types = Self::order_types(typestore, &world.world.types, &mut world.representations);
 
         let mut type_lookup = HashMap::new();
 
-        fns.iter().for_each(|(var, func)| {
+        world.world.functions.iter().for_each(|(var, func)| {
             let tid = typestore.intern(Type::Function(func.ty.clone()));
             assert!(type_lookup.insert(*var, tid).is_none());
         });
@@ -1734,11 +1746,12 @@ where
         let mut gen = CCodeGen {
             typestore,
             types: &types,
-            fns,
+            fns: &world.world.functions,
             externs,
             w,
             ident_count: 0,
             type_lookup,
+            representations: &world.representations
         };
 
         writeln!(&mut gen.w, "#include <stdint.h>")?;
@@ -1753,7 +1766,7 @@ where
         writeln!(&mut gen.w)?;
         gen.declare_functions()?;
         writeln!(&mut gen.w)?;
-        gen.generate_entry(entry.0)?;
+        gen.generate_entry(world.world.entry.0)?;
 
         Ok(())
     }

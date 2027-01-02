@@ -2864,8 +2864,10 @@ pub struct LoweredWorld<'src> {
 }
 
 impl<'src> MonomorphizedWorld<'src> {
-
-    pub fn lower_representation(self, typestore: &mut TypeStore<Token<'src>>) -> LoweredWorld<'src> {
+    pub fn lower_representation(
+        self,
+        typestore: &mut TypeStore<Token<'src>>,
+    ) -> LoweredWorld<'src> {
         let mut representations = HashMap::new();
 
         for &tid in &self.types {
@@ -2878,7 +2880,6 @@ impl<'src> MonomorphizedWorld<'src> {
             representations,
         }
     }
-
 }
 
 #[cfg(test)]
@@ -9279,10 +9280,7 @@ mod variance_tests {
 
         assert_ne!(animal_tid, dog_tid);
 
-        assert_eq!(
-            typestore.representation_tid(dog_tid),
-            animal_tid,
-        );
+        assert_eq!(typestore.representation_tid(dog_tid), animal_tid,);
     }
 
     #[test]
@@ -9303,9 +9301,6 @@ mod variance_tests {
 
         assert_ne!(co_dog, co_animal);
 
-        assert_eq!(
-            typestore.representation_tid(co_dog),
-            co_animal,
-        );
+        assert_eq!(typestore.representation_tid(co_dog), co_animal,);
     }
 }

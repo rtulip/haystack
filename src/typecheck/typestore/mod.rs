@@ -137,18 +137,11 @@ where
     }
 
     pub fn representation_tid(&mut self, tid: TypeId) -> TypeId {
-        match self.get(tid)
-            .expect("TypeId should be resolvable")
-            .clone()
-        {
+        match self.get(tid).expect("TypeId should be resolvable").clone() {
             Type::Builtin(_) | Type::Extern(_) => tid,
 
-            Type::TypeVar(_)
-            | Type::RigidTypeVar(_)
-            | Type::Projection(_) => {
-                unreachable!(
-                    "Unresolved type encountered during representation lowering: {tid:?}"
-                )
+            Type::TypeVar(_) | Type::RigidTypeVar(_) | Type::Projection(_) => {
+                unreachable!("Unresolved type encountered during representation lowering: {tid:?}")
             }
 
             Type::Function(FunctionType { input, output }) => {
@@ -158,14 +151,12 @@ where
                     .collect();
 
                 let output = match output {
-                    StackState::Reachable(output) => {
-                        StackState::Reachable(
-                            output
-                                .into_iter()
-                                .map(|tid| self.representation_tid(tid))
-                                .collect(),
-                        )
-                    }
+                    StackState::Reachable(output) => StackState::Reachable(
+                        output
+                            .into_iter()
+                            .map(|tid| self.representation_tid(tid))
+                            .collect(),
+                    ),
                     StackState::Unreachable => StackState::Unreachable,
                 };
 
@@ -178,27 +169,23 @@ where
             }
 
             Type::Struct(s) => {
-                let args = s.args
+                let args = s
+                    .args
                     .into_iter()
                     .map(|tid| self.representation_tid(tid))
                     .collect();
 
-                self.intern(Type::Struct(StructType {
-                    sid: s.sid,
-                    args,
-                }))
+                self.intern(Type::Struct(StructType { sid: s.sid, args }))
             }
 
             Type::Enum(e) => {
-                let args = e.args
+                let args = e
+                    .args
                     .into_iter()
                     .map(|tid| self.representation_tid(tid))
                     .collect();
 
-                self.intern(Type::Enum(EnumType {
-                    eid: e.eid,
-                    args,
-                }))
+                self.intern(Type::Enum(EnumType { eid: e.eid, args }))
             }
 
             Type::Tuple(tids) => {
@@ -211,22 +198,18 @@ where
             }
 
             Type::Variant(v) => {
-                let args = v.args
+                let args = v
+                    .args
                     .into_iter()
                     .map(|tid| self.representation_tid(tid))
                     .collect();
 
-                self.intern(Type::Enum(EnumType {
-                    eid: v.eid,
-                    args,
-                }))
+                self.intern(Type::Enum(EnumType { eid: v.eid, args }))
             }
 
             Type::Type(_) => tid,
         }
-
     }
-
 
     pub fn set_str_tid(&mut self, tid: TypeId) {
         assert!(self.str_tid.is_none());
@@ -3066,7 +3049,6 @@ where
         tid: TypeId,
         meta: &M,
     ) -> Result<(Type, TypeId), InferenceErrorKind> {
-
         let (ty, tid) = match self.get(tid).expect("Type Ids should be resolvable") {
             Type::Builtin(b) => (Type::Builtin(*b), tid),
             Type::Extern(e) => (Type::Extern(*e), tid),
@@ -3240,38 +3222,22 @@ where
 
         self.lookup
             .unify_keys(left, right)
-            .map_err(|UnifiactionError(a, b)| {
-                self.classify_incompatibility(a, b)
-            })?;
+            .map_err(|UnifiactionError(a, b)| self.classify_incompatibility(a, b))?;
 
         let representative = self.lookup.find_key(left);
 
-        let replaced = if representative == left {
-            right
-        } else {
-            left
-        };
+        let replaced = if representative == left { right } else { left };
 
         // Transfer the bounds from the replaced representative.
         let lower = self.bounds[replaced.0].lower.clone();
         let upper = self.bounds[replaced.0].upper.clone();
 
         for (tid, info) in lower {
-            generated.extend(self.add_lower_bound(
-                representative,
-                tid,
-                &info.origin,
-                &info.meta,
-            ));
+            generated.extend(self.add_lower_bound(representative, tid, &info.origin, &info.meta));
         }
 
         for (tid, info) in upper {
-            generated.extend(self.add_upper_bound(
-                representative,
-                tid,
-                &info.origin,
-                &info.meta,
-            ));
+            generated.extend(self.add_upper_bound(representative, tid, &info.origin, &info.meta));
         }
 
         self.revision += 1;
@@ -3415,7 +3381,9 @@ where
             (Type::RigidTypeVar(left), Type::RigidTypeVar(right)) if left == right => {
                 Ok(InferenceStatus::Solved)
             }
-            (Type::TypeVar(left), Type::TypeVar(right)) => self.unify_typevars(left, right, generated),
+            (Type::TypeVar(left), Type::TypeVar(right)) => {
+                self.unify_typevars(left, right, generated)
+            }
             (Type::TypeVar(var), _) => self.unify_typevar(var, right_tid, generated),
             (_, Type::TypeVar(var)) => self.unify_typevar(var, left_tid, generated),
             (Type::Extern(left), Type::Extern(right)) if left == right => {

@@ -3,11 +3,16 @@ use std::{
 };
 
 use crate::{
-    lex::token::Token, parse::statement::ExternInclude, typecheck::{
-        LoweredWorld, ProgramExternInfo, TypedFunction, expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var}, types::{
+    lex::token::Token,
+    parse::statement::ExternInclude,
+    typecheck::{
+        expr::{Expr, ExprKind, MatchCase, MatchExpr, MatchPattern, Place, PlaceProjection, Var},
+        types::{
             typ::{BuiltinType, FunctionType, Mutability, StackState, Type},
             type_id::{EnumId, StructId, TypeId},
-        }, typestore::{MemberAccess, TypeStore},
+        },
+        typestore::{MemberAccess, TypeStore},
+        LoweredWorld, ProgramExternInfo, TypedFunction,
     },
 };
 
@@ -46,7 +51,10 @@ where
 
     #[track_caller]
     fn format_enum_tag(&self, eid: EnumId, tid: TypeId, tag: usize) -> String {
-        let tid = *self.representations.get(&tid).expect(&format!("Each type id should have a cannonical representation: {}", std::panic::Location::caller()));
+        let tid = *self.representations.get(&tid).expect(&format!(
+            "Each type id should have a cannonical representation: {}",
+            std::panic::Location::caller()
+        ));
         format!("{}_variant_{tag}", self.format_enum_id(eid, tid))
     }
 
@@ -306,7 +314,7 @@ where
 
     fn declare_tid(&mut self, tid: TypeId) -> std::fmt::Result {
         writeln!(self.w, "// {}", (*self.typestore).fmt(tid))?;
-        
+
         let repr_tid = *self.representations.get(&tid).unwrap();
         if repr_tid != tid {
             writeln!(
@@ -332,9 +340,9 @@ where
                 )?;
             }
 
-            return Ok(())
+            return Ok(());
         }
-        
+
         match self.typestore.get(tid).unwrap().clone() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
             Type::Extern(e_tid) => {
@@ -1610,7 +1618,11 @@ where
         Ok(())
     }
 
-    fn type_dependencies(typestore: &mut TypeStore<Token<'_>>, tid: TypeId, representations: &mut HashMap<TypeId, TypeId>) -> Vec<TypeId> {
+    fn type_dependencies(
+        typestore: &mut TypeStore<Token<'_>>,
+        tid: TypeId,
+        representations: &mut HashMap<TypeId, TypeId>,
+    ) -> Vec<TypeId> {
         let repr_tid = *representations
             .entry(tid)
             .or_insert_with(|| typestore.representation_tid(tid));
@@ -1618,7 +1630,7 @@ where
         if repr_tid != tid {
             return vec![repr_tid];
         }
-        
+
         match typestore.get(tid).unwrap() {
             Type::TypeVar(_) | Type::RigidTypeVar(_) => unreachable!(),
             Type::Builtin(_) | Type::Extern(_) => vec![],
@@ -1659,7 +1671,7 @@ where
         stack: &mut Vec<TypeId>,
         state: &mut HashMap<TypeId, VisitState>,
         tid: TypeId,
-        representations: &mut HashMap<TypeId, TypeId>
+        representations: &mut HashMap<TypeId, TypeId>,
     ) -> Result<(), ()> {
         if let Some(s) = state.get(&tid) {
             match s {
@@ -1687,13 +1699,25 @@ where
         Ok(())
     }
 
-    fn order_types(typestore: &mut TypeStore<Token<'_>>, types: &[TypeId], representations: &mut HashMap<TypeId, TypeId>) -> Vec<TypeId> {
+    fn order_types(
+        typestore: &mut TypeStore<Token<'_>>,
+        types: &[TypeId],
+        representations: &mut HashMap<TypeId, TypeId>,
+    ) -> Vec<TypeId> {
         let mut result = vec![];
 
         let mut stack = vec![];
         let mut visited = HashMap::new();
         for tid in types {
-            Self::visit_tid(typestore, &mut result, &mut stack, &mut visited, *tid, representations).unwrap();
+            Self::visit_tid(
+                typestore,
+                &mut result,
+                &mut stack,
+                &mut visited,
+                *tid,
+                representations,
+            )
+            .unwrap();
         }
 
         result
@@ -1751,7 +1775,7 @@ where
             w,
             ident_count: 0,
             type_lookup,
-            representations: &world.representations
+            representations: &world.representations,
         };
 
         writeln!(&mut gen.w, "#include <stdint.h>")?;
